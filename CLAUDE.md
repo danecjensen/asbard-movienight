@@ -7,10 +7,11 @@
 - `publicDoc()` must never include tokens/secrets.
 - Error messages are read by AI agents: say what was wrong and what to do instead.
 
-## UI rules (Tufte + Trello)
-- The top sentence states the current answer in words and numbers. Keep it true for every state (empty, partial, tied, decided).
-- Date and movie cards repeat the same row of person markers, in participant order (small multiples). Filled = yes, hollow = not yet.
-- Red (`--red`) is data ink only: the leading date/movie and the final pick. Don't use it for buttons or decoration.
-- Toggles are outlined, never filled; the markers should stay the heaviest ink on a card.
-- Lists sit side by side like a Trello board; under 760px they swipe sideways with a sticky list nav.
+## UI rules (Craft design system, Tufte/Trello structure)
+- Visual language: Craft (paper #FCF7F4 with grain; Fraunces for big statements, Hanken Grotesk for UI, JetBrains Mono for numbers/meta; 1px ink outlines; pill buttons; bright red #EE6B3A only for the primary action).
+- Lists are Craft file folders (pale fill + tab + ink outline) holding white 14px-radius tiles. When=sky, What=butter, Notes=lilac, Activity=stone.
+- The top sentence states the current answer in words and numbers; movie titles in it are italic. Keep it true for every state (empty, partial, tied, decided).
+- Every person has one crayon color. Night and movie tiles repeat the same row of person markers in participant order (small multiples): filled in their color = yes, dashed and empty = not yet.
+- The What folder leads with the current leader (or "Tied for the lead", or "The pick"), then "Suggested" for everything else.
+- Generous gutters: `--gutter: clamp(24px, 5vw, 64px)` on every side. Phones stack the folders with a sticky row of section pills.
 - Browser code lives in `src/client.js` (a real module, served via `clientMain.toString()`), not in strings.

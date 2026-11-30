@@ -29,7 +29,7 @@ Claude/ChatGPT ──/mcp─────┘                                  │
 
 ## The board
 
-One sentence at the top states the answer ("Heat leads with 3 votes, and Wednesday, Dec 2 works for 4 of 5"). Below it, Trello-style lists (When, What, Notes, Activity) hold cards that all repeat the same row of person markers, so you can compare nights and movies at a glance. Red marks only the leading night and movie, or the final pick.
+Built on the Craft design system. One sentence at the top states the answer ("*Heat* leads with 3 votes, and Wednesday, Dec 2 works for 4 of 5"). Below it, colored file folders hold the nights (When), the movies (What: the current leader first, then suggestions), notes and activity. Every person has a crayon color, and every night and movie repeats the same row of people, so you can compare them at a glance.
 
 ## MCP server
 
