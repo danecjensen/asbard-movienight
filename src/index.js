@@ -19,7 +19,7 @@ export default {
     const path = url.pathname;
     try {
       if (path === "/mcp") return handleMcp(request, makeApi(env));
-      if (path === "/" && request.method === "GET") return html(landingPage(Object.values(TYPES)));
+      if (path === "/" && request.method === "GET") return html(landingPage(Object.values(TYPES), url.origin));
       if (path === "/app.js") return asset(APP_JS, "text/javascript; charset=utf-8");
       if (path === "/app.css") return asset(APP_CSS, "text/css; charset=utf-8");
       if (path === "/llms.txt") return asset(LLMS_TXT.replaceAll("{origin}", url.origin), "text/plain; charset=utf-8");

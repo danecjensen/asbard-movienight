@@ -238,7 +238,7 @@ export function parseDocUrl(input) {
     throw new Error(`Not a valid asbard link: ${input}`);
   }
   const m = u.pathname.match(/^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(?:\.md)?\/?$/);
-  if (!m) throw new Error(`Not an asbard document link: ${input}. Expected something like https://asbard.com/AbC123/xYz78901`);
+  if (!m) throw new Error(`Not an asbard document link: ${input}. Expected something like https://<host>/AbC123/xYz78901`);
   return { space: m[1], doc: m[2], key: `${m[1]}/${m[2]}`, token: u.searchParams.get("p") || null };
 }
 

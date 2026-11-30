@@ -22,7 +22,7 @@ ${body}
 </html>`;
 }
 
-export function landingPage(types) {
+export function landingPage(types, origin = "https://asbard.com") {
   const options = types.map((t) => `<option value="${t.type}">${escapeHtml(t.label)}</option>`).join("");
   return shell({
     title: "asbard — plan things together, with your AI",
@@ -48,7 +48,7 @@ export function landingPage(types) {
   <section class="how">
     <h2>Using an AI agent</h2>
     <ol>
-      <li>Add <code>https://asbard.com/mcp</code> as a custom connector in Claude (or an MCP app in ChatGPT).</li>
+      <li>Add <code>${escapeHtml(origin)}/mcp</code> as a custom connector in Claude (or an MCP app in ChatGPT).</li>
       <li>Paste your personal doc link into the chat.</li>
       <li>Say what you want. The agent reads the doc, looks things up, and makes the edits.</li>
     </ol>

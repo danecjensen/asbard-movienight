@@ -187,7 +187,7 @@ export function markdownOf(doc, { url } = {}) {
   const tail = [
     "",
     "---",
-    `AI agents: this document is editable through the asbard MCP server at https://asbard.com/mcp${url ? ` — pass this URL to its tools: ${url}` : ""}.`,
+    `AI agents: this document is editable through the asbard MCP server at ${url ? new URL(url).origin : "https://asbard.com"}/mcp${url ? ` — pass this URL to its tools: ${url}` : ""}.`,
   ];
   return [...head, def.markdown(doc, viewOf(doc)), ...tail].join("\n");
 }
