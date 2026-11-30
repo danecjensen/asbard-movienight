@@ -2,7 +2,7 @@
 // Fields, named edits (operations), a movie lookup (TMDB), and enrichment that fills in
 // poster / trailer / overview after a movie is nominated. Agents and the web UI use the same ops.
 
-import { DATE_SCHEMA, UserError, weekdayOf } from "../util.js";
+import { DATE_SCHEMA, UserError, timeout, weekdayOf } from "../util.js";
 import { searchMovies, movieDetails } from "../providers/tmdb.js";
 
 const MOVIE_REF = {
@@ -122,7 +122,9 @@ export const movieNight = {
         const missing = [];
         for (const ref of params.movies) {
           if (ref.tmdb_id) {
-            resolved.push({ tmdb_id: ref.tmdb_id, title: null, year: null });
+            // Best-effort title so the activity feed says "Heat", not "TMDB #949". Cached; never blocks long.
+            const d = await Promise.race([movieDetails(ref.tmdb_id, ctx.env).catch(() => null), timeout(600, null)]);
+            resolved.push({ tmdb_id: ref.tmdb_id, title: d?.title ?? null, year: d?.year ?? null });
             continue;
           }
           const results = await searchMovies(ref.title, ctx.env, { year: ref.year, limit: 3 });
@@ -376,6 +378,8 @@ function sortDates(f) {
   f.date_options.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+// "Wed Dec 2": what people say, and what agents echo back.
 function pretty(date) {
-  return `${weekdayOf(date).slice(0, 3)} ${date}`;
+  const d = new Date(`${date}T12:00:00Z`);
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).replace(",", "");
 }

@@ -77,6 +77,9 @@ test("Dane's message: 'I can do Wednesday or Thursday, here are my top 5 movies'
   const last = edit.document.activity.find((a) => a.via === "agent");
   assert.equal(last.agent, "Claude");
   assert.equal(last.name, "Dane");
+  const nominated = edit.document.activity.find((a) => a.summary.startsWith("nominated"));
+  assert.match(nominated.summary, /Heat \(1995\)/, "activity names movies nominated by id");
+  assert.doesNotMatch(nominated.summary, /TMDB #/);
 });
 
 test("link without a personal token: join, then personal link is returned", async () => {
@@ -134,7 +137,7 @@ test("slow movie API: edit returns quickly and details fill in afterwards", asyn
     assert.ok(Date.now() - t0 < 3100, "did not wait for the slow API");
     assert.equal(edit.document.fields.nominations[0].status, "loading");
     assert.match(edit.note, /still loading/);
-    await new Promise((r) => setTimeout(r, 900));
+    await new Promise((r) => setTimeout(r, 1600));
     const later = await tool(worker, env, "get_document", { url: created.personal_link });
     assert.equal(later.document.fields.nominations[0].status, "ready");
   } finally {

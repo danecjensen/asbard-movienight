@@ -6,7 +6,7 @@ import { applyEnrichment, createDoc, markdownOf, publicDoc, resolveActor, runOpe
 import { getType } from "./types/index.js";
 import { UserError, timeout } from "./util.js";
 
-const ENRICH_WAIT_MS = 2500;
+const ENRICH_WAIT_MS = 2000;
 
 export class DocObject extends DurableObject {
   constructor(ctx, env) {

@@ -27,6 +27,10 @@ Claude/ChatGPT ──/mcp─────┘                                  │
 - **Agents without the connector** can still read the doc: every page is also served as
   markdown at `/<space>/<doc>.md` and the page itself points to `/mcp`.
 
+## The board
+
+One sentence at the top states the answer ("Heat leads with 3 votes, and Wednesday, Dec 2 works for 4 of 5"). Below it, Trello-style lists (When, What, Notes, Activity) hold cards that all repeat the same row of person markers, so you can compare nights and movies at a glance. Red marks only the leading night and movie, or the final pick.
+
 ## MCP server
 
 `POST /mcp` — Streamable HTTP, stateless, no sign-in. Four tools that work for every doc type:
