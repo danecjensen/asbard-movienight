@@ -1,0 +1,184 @@
+// End-to-end: the real Worker + DocObject, driven through /mcp and the web API, with a fake TMDB.
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.js";
+import { parseDocUrl } from "../src/mcp.js";
+import { fakeEnv, installFakeTmdb, rpc, tool } from "./helpers.js";
+
+installFakeTmdb();
+
+test("MCP handshake and tool list", async () => {
+  const env = fakeEnv();
+  const init = await rpc(worker, env, "initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  });
+  assert.equal(init.result.protocolVersion, "2025-06-18");
+  assert.equal(init.result.serverInfo.name, "asbard");
+  assert.match(init.result.instructions, /get_document first/);
+
+  const notif = await worker.fetch(
+    new Request("https://asbard.com/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) }),
+    env,
+    {},
+  );
+  assert.equal(notif.status, 202);
+
+  const list = await rpc(worker, env, "tools/list", {});
+  assert.deepEqual(list.result.tools.map((t) => t.name), ["get_document", "search", "apply_operations", "create_document"]);
+
+  const get = await worker.fetch(new Request("https://asbard.com/mcp"), env, {});
+  assert.equal(get.status, 405);
+});
+
+test("parseDocUrl accepts full links, bare hosts and paths", () => {
+  assert.deepEqual(parseDocUrl("https://asbard.com/AbC123/xYz7890?p=tok"), { space: "AbC123", doc: "xYz7890", key: "AbC123/xYz7890", token: "tok" });
+  assert.equal(parseDocUrl("asbard.com/AbC123/xYz7890").key, "AbC123/xYz7890");
+  assert.equal(parseDocUrl("AbC123/xYz7890.md").key, "AbC123/xYz7890");
+  assert.throws(() => parseDocUrl("https://asbard.com/"), /Not an asbard document link/);
+});
+
+test("Dane's message: 'I can do Wednesday or Thursday, here are my top 5 movies'", async () => {
+  const env = fakeEnv();
+  const created = await tool(worker, env, "create_document", { type: "movie-night", title: "Movie night", your_name: "Dane" });
+  assert.ok(!created.isError, JSON.stringify(created));
+  const link = created.personal_link;
+
+  const read = await tool(worker, env, "get_document", { url: link });
+  assert.equal(read.document.you.name, "Dane");
+  assert.ok(read.operations.some((o) => o.name === "set_availability"));
+  assert.deepEqual(read.lookups.map((l) => l.name), ["movies"]);
+  assert.ok(read.document.today.date);
+
+  const found = await tool(worker, env, "search", { url: link, provider: "movies", query: "heat" });
+  assert.equal(found.results[0].title, "Heat");
+  assert.equal(found.results[0].year, 1995, "most popular match first");
+
+  const edit = await tool(worker, env, "apply_operations", {
+    url: link,
+    agent_name: "Claude",
+    base_version: read.document.version,
+    operations: [
+      { op: "set_availability", params: { available_dates: ["2026-12-02", "2026-12-03"] } },
+      {
+        op: "nominate",
+        params: { movies: [{ tmdb_id: 949 }, { tmdb_id: 27205 }, { tmdb_id: 603 }, { title: "The Prestige" }, { title: "Dark Knight", year: 2008 }] },
+      },
+    ],
+  });
+  assert.ok(!edit.isError, JSON.stringify(edit));
+  assert.equal(edit.results.length, 2);
+  const noms = edit.document.fields.nominations;
+  assert.equal(noms.length, 5);
+  assert.ok(noms.every((n) => n.status === "ready"), "fast enrichment finishes before the response");
+  assert.ok(noms.every((n) => n.movie.poster_url && n.movie.trailer_url && n.movie.overview));
+  assert.equal(edit.document.fields.date_options.length, 2);
+  const last = edit.document.activity.find((a) => a.via === "agent");
+  assert.equal(last.agent, "Claude");
+  assert.equal(last.name, "Dane");
+});
+
+test("link without a personal token: join, then personal link is returned", async () => {
+  const env = fakeEnv();
+  const created = await tool(worker, env, "create_document", { type: "movie-night", your_name: "Dane" });
+  const share = created.share_link;
+  const read = await tool(worker, env, "get_document", { url: share });
+  assert.equal(read.document.you, null);
+  assert.match(read.note, /join/);
+
+  const noJoin = await tool(worker, env, "apply_operations", { url: share, operations: [{ op: "vote", params: { nomination_ids: ["n1"] } }] });
+  assert.equal(noJoin.isError, true);
+
+  const joined = await tool(worker, env, "apply_operations", {
+    url: share,
+    operations: [
+      { op: "join", params: { name: "Priya" } },
+      { op: "set_availability", params: { available_dates: ["2026-12-03"] } },
+    ],
+  });
+  assert.ok(joined.personal_link.startsWith(`${share}?p=`));
+  assert.match(joined.tell_the_user, /Priya/);
+  const again = await tool(worker, env, "get_document", { url: joined.personal_link });
+  assert.equal(again.document.you.name, "Priya");
+});
+
+test("errors come back as tool errors with useful messages", async () => {
+  const env = fakeEnv();
+  const missing = await tool(worker, env, "get_document", { url: "https://asbard.com/zzzzzz/zzzzzzzzzz" });
+  assert.equal(missing.isError, true);
+  assert.match(missing.error, /not found/i);
+
+  const created = await tool(worker, env, "create_document", { type: "movie-night", your_name: "Dane" });
+  const bad = await tool(worker, env, "apply_operations", {
+    url: created.personal_link,
+    operations: [{ op: "set_availability", params: { available_dates: ["next wednesday"] } }],
+  });
+  assert.equal(bad.isError, true);
+  assert.match(bad.error, /YYYY-MM-DD/);
+
+  const badProvider = await tool(worker, env, "search", { url: created.personal_link, provider: "places", query: "x" });
+  assert.match(badProvider.error, /Available: movies/);
+});
+
+test("slow movie API: edit returns quickly and details fill in afterwards", async () => {
+  installFakeTmdb({ delayMs: 3200 });
+  try {
+    const env = fakeEnv();
+    const created = await tool(worker, env, "create_document", { type: "movie-night", your_name: "Dane" });
+    const t0 = Date.now();
+    const edit = await tool(worker, env, "apply_operations", {
+      url: created.personal_link,
+      operations: [{ op: "nominate", params: { movies: [{ tmdb_id: 949 }] } }],
+    });
+    assert.ok(Date.now() - t0 < 3100, "did not wait for the slow API");
+    assert.equal(edit.document.fields.nominations[0].status, "loading");
+    assert.match(edit.note, /still loading/);
+    await new Promise((r) => setTimeout(r, 900));
+    const later = await tool(worker, env, "get_document", { url: created.personal_link });
+    assert.equal(later.document.fields.nominations[0].status, "ready");
+  } finally {
+    installFakeTmdb();
+  }
+});
+
+test("web routes: create, page, markdown, ops, search", async () => {
+  const env = fakeEnv();
+  const res = await worker.fetch(
+    new Request("https://asbard.com/api/docs", {
+      method: "POST",
+      body: JSON.stringify({ type: "movie-night", title: "</script><script>alert(1)</script>", name: "Dane", timezone: "America/Chicago" }),
+    }),
+    env,
+    {},
+  );
+  const { share_url, personal_url } = await res.json();
+  assert.equal(res.status, 200);
+
+  const page = await (await worker.fetch(new Request(personal_url), env, {})).text();
+  assert.ok(!page.includes("</script><script>alert(1)"), "title is escaped in HTML and boot JSON");
+  assert.match(page, /\/mcp/);
+
+  const md = await worker.fetch(new Request(`${share_url}.md`), env, {});
+  assert.match(md.headers.get("content-type"), /markdown/);
+  assert.match(await md.text(), /No movies nominated yet/);
+
+  const token = new URL(personal_url).searchParams.get("p");
+  const path = new URL(share_url).pathname;
+  const ops = await worker.fetch(
+    new Request(`https://asbard.com/api/d${path}/ops`, {
+      method: "POST",
+      body: JSON.stringify({ p: token, ops: [{ op: "add_note", params: { text: "My place, 7pm" } }] }),
+    }),
+    env,
+    {},
+  );
+  const opsBody = await ops.json();
+  assert.equal(opsBody.document.fields.notes[0].text, "My place, 7pm");
+
+  const search = await (await worker.fetch(new Request(`https://asbard.com/api/d${path}/search?provider=movies&q=matrix`), env, {})).json();
+  assert.equal(search.results[0].id, 603);
+
+  const notFound = await worker.fetch(new Request("https://asbard.com/nope/nopenope"), env, {});
+  assert.equal(notFound.status, 404);
+});

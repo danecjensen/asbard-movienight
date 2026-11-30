@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "asbard",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [{ "name": "DOCS", "class_name": "DocObject" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DocObject"] }]
+  // Once asbard.com is a zone on this Cloudflare account, uncomment to serve it there:
+  // ,"routes": [{ "pattern": "asbard.com", "custom_domain": true }]
+  //
+  // Secret (set in the dashboard or with `npx wrangler secret put TMDB_TOKEN`):
+  //   TMDB_TOKEN — TMDB "API Read Access Token" (or v3 API key)
+}

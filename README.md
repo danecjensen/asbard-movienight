@@ -1,0 +1,72 @@
+# asbard — movie night
+
+Collaborative documents that people **and their AI agents** edit together. This repo is the
+engine plus the first document type: **movie night** (pick a date, nominate movies with posters
+and trailers from TMDB, vote, lock it in).
+
+Tell Claude or ChatGPT *“I can do Wednesday or Thursday, and here are my top 5 movies”* along
+with your doc link, and it updates the doc for you.
+
+## How it works
+
+```
+browser ──HTTP/WebSocket──┐
+                          ├──► Worker (src/index.js) ──► DocObject (one Durable Object per doc)
+Claude/ChatGPT ──/mcp─────┘                                  │  state + edit log + live sockets
+                                                             └──► TMDB (lookups + enrichment, cached)
+```
+
+- **Doc types** (`src/types/*.js`) declare: fields, named **operations** (validated params,
+  optional async `prepare`, pure `apply`), **providers** (read-only lookups like `movies`), and
+  **enrich** (fills in poster/trailer/overview after an edit is saved).
+- **Edits are atomic**: validate → prepare → apply to a copy. Any failure changes nothing.
+- **Enrichment** runs after the save. The response waits up to 2.5s so agents usually get full
+  cards back; anything slower fills in live for everyone.
+- **Identity = personal link.** `asbard.com/<space>/<doc>?p=<token>` tells the server who is
+  acting, so “I can do Wednesday” lands on the right person. Links without `?p=` can `join`.
+- **Agents without the connector** can still read the doc: every page is also served as
+  markdown at `/<space>/<doc>.md` and the page itself points to `/mcp`.
+
+## MCP server
+
+`POST /mcp` — Streamable HTTP, stateless, no sign-in. Four tools that work for every doc type:
+
+| tool | what it does |
+| --- | --- |
+| `get_document(url)` | content, computed summary, who “you” are, today’s date, allowed ops + lookups |
+| `search(url, provider, query)` | e.g. `movies` → candidates with `tmdb_id` |
+| `apply_operations(url, operations[])` | all-or-nothing edits, attributed to the link’s person |
+| `create_document(type, your_name)` | returns share + personal links |
+
+**Add to Claude:** Settings → Connectors → Add custom connector → URL `https://asbard.com/mcp`
+(or your `*.workers.dev/mcp` URL), authentication “No sign in”.
+
+## Movie night operations
+
+`set_availability`, `add_date_options`, `remove_date_option`, `nominate`, `withdraw_nomination`,
+`vote`, `unvote`, `decide`, `add_note`, `rename` — plus the engine’s `join`.
+
+## Develop
+
+```sh
+npm test            # runs the Worker + Durable Object end to end in Node with a fake TMDB
+npm i && npx wrangler dev
+```
+
+No runtime dependencies — the Worker is plain ES modules.
+
+## Deploy (Cloudflare)
+
+1. Secret: `TMDB_TOKEN` = your TMDB API Read Access Token (themoviedb.org → Settings → API).
+   Dashboard → Workers → asbard → Settings → Variables and Secrets, or `npx wrangler secret put TMDB_TOKEN`.
+2. Deploy: either connect this repo under Workers → Create → Import a repository (deploys on every
+   push), or run `npx wrangler deploy`.
+3. Custom domain: uncomment the `routes` block in `wrangler.jsonc` once `asbard.com` is on the account.
+
+TMDB’s API is free for non-commercial use with attribution (shown in the page footer);
+commercial use needs a license from TMDB.
+
+## Adding a doc type
+
+Copy `src/types/movie-night.js`, register it in `src/types/index.js`, add tests. The MCP tools and
+web routes pick it up automatically (the UI renderer in `src/ui.js` is currently movie-night only).

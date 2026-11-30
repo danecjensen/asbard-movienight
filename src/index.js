@@ -1,0 +1,161 @@
+// asbard Worker: routes for the web UI, JSON API, live updates, markdown for agents, and /mcp.
+
+import { DocObject } from "./doc-object.js";
+import { handleMcp, parseDocUrl } from "./mcp.js";
+import { listOperations, listProviders } from "./engine.js";
+import { getType, TYPES } from "./types/index.js";
+import { UserError, json, randomId } from "./util.js";
+import { landingPage, docPage, APP_JS, APP_CSS, LLMS_TXT } from "./ui.js";
+
+export { DocObject };
+
+const DOC_PATH = /^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(\.md)?\/?$/;
+const WS_PATH = /^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})\/ws$/;
+const API_DOC = /^\/api\/d\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(\/ops|\/search)?$/;
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    try {
+      if (path === "/mcp") return handleMcp(request, makeApi(env));
+      if (path === "/" && request.method === "GET") return html(landingPage(Object.values(TYPES)));
+      if (path === "/app.js") return asset(APP_JS, "text/javascript; charset=utf-8");
+      if (path === "/app.css") return asset(APP_CSS, "text/css; charset=utf-8");
+      if (path === "/llms.txt") return asset(LLMS_TXT.replaceAll("{origin}", url.origin), "text/plain; charset=utf-8");
+      if (path === "/favicon.ico") return new Response(null, { status: 204 });
+
+      if (path === "/api/docs" && request.method === "POST") {
+        const body = await request.json();
+        const api = makeApi(env);
+        const out = await api.create({
+          type: body.type,
+          title: body.title,
+          creatorName: body.name,
+          timezone: body.timezone,
+        });
+        const share = `${url.origin}/${out.ref.space}/${out.ref.doc}`;
+        return json({ share_url: share, personal_url: `${share}?p=${out.creatorToken}` });
+      }
+
+      let m = path.match(API_DOC);
+      if (m) {
+        const ref = { space: m[1], doc: m[2], key: `${m[1]}/${m[2]}` };
+        const api = makeApi(env);
+        if (!m[3] && request.method === "GET") return json(await api.read({ ...ref, token: url.searchParams.get("p") }));
+        if (m[3] === "/ops" && request.method === "POST") {
+          const body = await request.json();
+          const out = await api.apply(ref, { ops: body.ops, token: body.p || null, via: "web" });
+          if (out.error) return json({ error: out.error }, out.status || 400);
+          return json(out);
+        }
+        if (m[3] === "/search" && request.method === "GET") {
+          const year = url.searchParams.get("year");
+          const results = await api.search(ref, url.searchParams.get("provider"), url.searchParams.get("q") || "", {
+            year: year ? Number(year) : undefined,
+          });
+          return json({ results });
+        }
+        return json({ error: "Not found" }, 404);
+      }
+
+      m = path.match(WS_PATH);
+      if (m) {
+        const stub = docStub(env, `${m[1]}/${m[2]}`);
+        return stub.fetch(request);
+      }
+
+      m = path.match(DOC_PATH);
+      if (m && request.method === "GET") {
+        const ref = { space: m[1], doc: m[2], key: `${m[1]}/${m[2]}` };
+        const stub = docStub(env, ref.key);
+        if (!(await stub.exists())) return html(notFoundPage(), 404);
+        const share = `${url.origin}/${ref.space}/${ref.doc}`;
+        const md = await stub.markdown(share);
+        const wantsMarkdown = m[3] || (request.headers.get("accept") || "").includes("text/markdown");
+        if (wantsMarkdown) return new Response(md, { headers: { "content-type": "text/markdown; charset=utf-8" } });
+        const doc = await stub.read(url.searchParams.get("p"));
+        return html(docPage({ doc, markdown: md, shareUrl: share, origin: url.origin }));
+      }
+
+      return html(notFoundPage(), 404);
+    } catch (err) {
+      const status = err instanceof UserError ? err.status : /not found/i.test(err.message) ? 404 : 500;
+      if (status === 500) console.error(err);
+      return json({ error: err.message || "Something went wrong" }, status);
+    }
+  },
+};
+
+function docStub(env, key) {
+  return env.DOCS.get(env.DOCS.idFromName(key));
+}
+
+// The same API backs the web UI routes and the MCP tools.
+export function makeApi(env) {
+  return {
+    async read(ref) {
+      const stub = docStub(env, ref.key);
+      if (!(await stub.exists())) throw new UserError("Document not found. Check the link.", 404);
+      return stub.read(ref.token || null);
+    },
+    async markdown(ref, url) {
+      return docStub(env, ref.key).markdown(url);
+    },
+    async apply(ref, { ops, token, via, agent }) {
+      const stub = docStub(env, ref.key);
+      if (!(await stub.exists())) return { error: "Document not found. Check the link.", status: 404 };
+      return stub.apply({ ops, token, via, agent });
+    },
+    async search(ref, providerName, query, options = {}) {
+      const stub = docStub(env, ref.key);
+      if (!(await stub.exists())) throw new UserError("Document not found.", 404);
+      const { type } = await stub.read(null);
+      const provider = getType(type).providers?.[providerName];
+      if (!provider) {
+        throw new UserError(`No lookup named "${providerName}". Available: ${Object.keys(getType(type).providers || {}).join(", ") || "none"}.`);
+      }
+      if (!query.trim()) return [];
+      return provider.search(query.trim(), env, options);
+    },
+    async create({ type, title, creatorName, timezone }) {
+      if (!getType(type)) throw new UserError(`Unknown type "${type}". Types: ${Object.keys(TYPES).join(", ")}.`);
+      if (!creatorName || !String(creatorName).trim()) throw new UserError("Your name is required.");
+      const ref = { space: randomId(6), doc: randomId(10) };
+      ref.key = `${ref.space}/${ref.doc}`;
+      const out = await docStub(env, ref.key).create({
+        type,
+        title: title ? String(title).slice(0, 120) : undefined,
+        timezone: validTimezone(timezone) ? timezone : "America/Chicago",
+        creatorName: String(creatorName).slice(0, 60),
+      });
+      return { ref, creatorToken: out.creatorToken };
+    },
+    operations: listOperations,
+    providers: listProviders,
+  };
+}
+
+function validTimezone(tz) {
+  if (!tz) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function html(body, status = 200) {
+  return new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
+function asset(body, type) {
+  return new Response(body, { headers: { "content-type": type, "cache-control": "public, max-age=300" } });
+}
+
+function notFoundPage() {
+  return `<!doctype html><meta charset="utf-8"><title>Not found · asbard</title><link rel="stylesheet" href="/app.css"><main class="wrap"><h1>Not found</h1><p>That document doesn't exist. <a href="/">Start a new one</a>.</p></main>`;
+}
+
+export { parseDocUrl };

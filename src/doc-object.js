@@ -1,0 +1,130 @@
+// One Durable Object per document. Holds the doc + secrets, serializes edits, runs enrichment,
+// and pushes live updates to every open browser over (hibernatable) WebSockets.
+
+import { DurableObject } from "cloudflare:workers";
+import { applyEnrichment, createDoc, markdownOf, publicDoc, resolveActor, runOperations } from "./engine.js";
+import { getType } from "./types/index.js";
+import { UserError, timeout } from "./util.js";
+
+const ENRICH_WAIT_MS = 2500;
+
+export class DocObject extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.state = null; // {doc, secrets}
+    ctx.blockConcurrencyWhile(async () => {
+      const stored = (await ctx.storage.get("state")) || null;
+      this.state ??= stored; // (Cloudflare blocks other events until this finishes; ??= keeps tests honest too)
+    });
+  }
+
+  async create({ type, title, timezone, creatorName }) {
+    if (this.state) throw new UserError("Document already exists.", 409);
+    const { doc, secrets, creatorToken } = createDoc({ type, title, timezone, creatorName });
+    this.state = { doc, secrets };
+    await this.save();
+    return { creatorToken };
+  }
+
+  exists() {
+    return !!this.state;
+  }
+
+  read(token) {
+    this.mustExist();
+    const actor = resolveActor(this.state.doc, this.state.secrets, token);
+    return publicDoc(this.state.doc, { actor });
+  }
+
+  markdown(url) {
+    this.mustExist();
+    return markdownOf(this.state.doc, { url });
+  }
+
+  // Full apply cycle: validate/prepare/apply atomically, save, broadcast, then enrich.
+  async apply({ ops, token, via = "web", agent = null }) {
+    this.mustExist();
+    try {
+      return await this._apply({ ops, token, via, agent });
+    } catch (err) {
+      // Errors cross the RPC boundary as plain Errors; keep status in the message for the Worker.
+      if (err instanceof UserError) return { error: err.message, status: err.status };
+      throw err;
+    }
+  }
+
+  async _apply({ ops, token, via, agent }) {
+    const out = await runOperations(() => this.state, ops, { token, via, agent, env: this.env });
+    this.state = { doc: out.doc, secrets: out.secrets };
+    await this.save();
+    this.broadcast();
+
+    const def = getType(this.state.doc.type);
+    let pending = 0;
+    if (out.enrich.length && def.enrich) {
+      const jobs = out.enrich.map((task) =>
+        def.enrich(task, this.env).then(async (applyFn) => {
+          if (applyEnrichment(this.state.doc, applyFn)) {
+            await this.save();
+            this.broadcast();
+          }
+        }),
+      );
+      const all = Promise.allSettled(jobs);
+      this.ctx.waitUntil(all);
+      const finished = await Promise.race([all.then(() => true), timeout(ENRICH_WAIT_MS, false)]);
+      if (!finished) pending = this.state.doc.fields.nominations?.filter((n) => n.status === "loading").length || 0;
+    }
+
+    const actor = out.joined
+      ? { pid: out.joined.pid, name: out.joined.name }
+      : resolveActor(this.state.doc, this.state.secrets, token);
+    return {
+      ok: true,
+      results: out.results,
+      joined: out.joined ? { name: out.joined.name, token: out.joined.token } : null,
+      still_loading: pending,
+      document: publicDoc(this.state.doc, { actor }),
+    };
+  }
+
+  // WebSocket for live updates. The personal token (if any) rides along so each socket sees "you".
+  async fetch(request) {
+    if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
+    if (!this.state) return new Response("Not found", { status: 404 });
+    const token = new URL(request.url).searchParams.get("p") || null;
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ token });
+    server.send(JSON.stringify({ type: "doc", doc: this.read(token) }));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws, message) {
+    if (message === "ping") ws.send("pong");
+  }
+
+  async webSocketClose(ws, code) {
+    try {
+      ws.close(code, "bye");
+    } catch {}
+  }
+
+  broadcast() {
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        const { token } = ws.deserializeAttachment() || {};
+        ws.send(JSON.stringify({ type: "doc", doc: this.read(token) }));
+      } catch {}
+    }
+  }
+
+  async save() {
+    await this.ctx.storage.put("state", this.state);
+  }
+
+  mustExist() {
+    if (!this.state) throw new UserError("Document not found.", 404);
+  }
+}
