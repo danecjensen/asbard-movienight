@@ -32,7 +32,7 @@ export function clientMain() {
     if (s < 86400) return Math.floor(s / 3600) + " h ago";
     return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   };
-  const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+  const plural = (n, one, many) => n + "\u00a0" + (n === 1 ? one : many);
   const listJoin = (a) => (a.length <= 1 ? a.join("") : a.length === 2 ? a.join(" and ") : a.slice(0, -1).join(", ") + " and " + a.at(-1));
   const colorOf = (pid) => CRAYONS[Math.max(0, doc.participants.findIndex((p) => p.id === pid)) % CRAYONS.length];
 
@@ -129,7 +129,7 @@ export function clientMain() {
     if (bd && bd.available > 0) {
       parts.push(bd.everyone && n > 1
         ? "everyone can make " + esc(dowLong(bd.date) + ", " + md(bd.date))
-        : esc(dowLong(bd.date) + ", " + md(bd.date)) + " works for " + bd.available + " of " + n);
+        : esc(dowLong(bd.date) + ", " + md(bd.date)) + " works for " + bd.available + "\u00a0of\u00a0" + n);
     }
     if (!parts.length) return f.nominations.length || f.date_options.length
       ? "No one has voted or picked a night yet."
