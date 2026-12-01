@@ -2,7 +2,7 @@
 
 ## Version control (always)
 - Every change is a commit on `main` with a clear message; `npm test` passes first. Push after each commit.
-- Every deploy: bump `package.json` version (patch = fixes, minor = features), add a `CHANGELOG.md` entry, tag `vX.Y.Z` on main, build with `npm run bundle`, commit the bundle to the `deploy` branch as `worker.mjs`, tag `deploy-vX.Y.Z`, push branches and tags, then deploy that exact commit (see DEPLOYING.md) and add a row to its version table.
+- Every deploy: bump `package.json` version (patch = fixes, minor = features), add a `CHANGELOG.md` entry, build with `npm run bundle`, commit the bundle to the `deploy` branch as `worker.mjs`, push both branches, deploy that exact commit (see DEPLOYING.md), then add a row to DEPLOYING.md's version table (version, main SHA, deploy SHA) and push. Push tags `vX.Y.Z` / `deploy-vX.Y.Z` if allowed; if the push is refused, tell Dane to run `./scripts/tag-versions.sh`.
 - Never force-push `main` or `deploy`; never move or delete a tag.
 - Keep the stored document shape backward compatible so rolling back code never breaks existing boards.
 

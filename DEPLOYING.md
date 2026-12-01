@@ -13,6 +13,11 @@ Every version that goes live gets:
 `deploy-vX.Y.Z` is byte-for-byte what ran on Cloudflare, so any version can be put back exactly.
 Tags are never moved or deleted, and `main` and `deploy` are never force-pushed.
 
+The table below is the source of truth: every commit in it is on GitHub, so any version can be checked
+out by its SHA even before it has a tag. Claude's sessions aren't allowed to push tags, so after a
+deploy run `./scripts/tag-versions.sh` from your machine; it creates any missing tags from this table
+and pushes them.
+
 | Version | Source (main) | Bundle (deploy) |
 | --- | --- | --- |
 | v0.3.0 | `3033fd6` | `3ef09bd` |
