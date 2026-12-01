@@ -1,11 +1,12 @@
 {
   "name": "asbard",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Collaborative documents that people and their AI agents edit together. First type: movie night.",
   "scripts": {
     "test": "node --import ./test/stubs/register.js --test test/*.test.js",
+    "bundle": "node scripts/bundle.mjs",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
   },

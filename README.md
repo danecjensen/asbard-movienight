@@ -59,6 +59,10 @@ npm i && npx wrangler dev
 
 No runtime dependencies — the Worker is plain ES modules.
 
+## Versions
+
+See [CHANGELOG.md](CHANGELOG.md). Every live version is tagged (`vX.Y.Z` for the source, `deploy-vX.Y.Z` for the exact bundle), and [DEPLOYING.md](DEPLOYING.md) explains how to deploy or roll back.
+
 ## Deploy (Cloudflare)
 
 1. Secret: `TMDB_TOKEN` = your TMDB API Read Access Token (themoviedb.org → Settings → API).

@@ -1,5 +1,13 @@
 # asbard — notes for agents
 
+## Version control (always)
+- Every change is a commit on `main` with a clear message; `npm test` passes first. Push after each commit.
+- Every deploy: bump `package.json` version (patch = fixes, minor = features), add a `CHANGELOG.md` entry, tag `vX.Y.Z` on main, build with `npm run bundle`, commit the bundle to the `deploy` branch as `worker.mjs`, tag `deploy-vX.Y.Z`, push branches and tags, then deploy that exact commit (see DEPLOYING.md) and add a row to its version table.
+- Never force-push `main` or `deploy`; never move or delete a tag.
+- Keep the stored document shape backward compatible so rolling back code never breaks existing boards.
+
+## Code
+
 - Plain ES modules on Cloudflare Workers; **no runtime dependencies** — keep it that way unless asked.
 - `npm test` must pass before every commit. Tests run the real Worker + DocObject in Node with a fake TMDB (`test/helpers.js`).
 - Doc types live in `src/types/`. Operations: JSON-schema `params`, optional async `prepare` (may call providers), pure synchronous `apply` (mutates the copy it gets, returns `{summary, enrich?}`), throw `UserError` for anything the user/agent should fix.
@@ -14,4 +22,5 @@
 - Every person has one crayon color. Night and movie tiles repeat the same row of person markers in participant order (small multiples): filled in their color = yes, dashed and empty = not yet.
 - The What folder leads with the current leader (or "Tied for the lead", or "The pick"), then "Suggested" for everything else.
 - Generous gutters: `--gutter: clamp(24px, 5vw, 64px)` on every side. Phones stack the folders with a sticky row of section pills.
+- Visual check: `node --import ./test/stubs/register.js scripts/preview.mjs [full|decided|empty]` saves screenshots to `dist/preview/`.
 - Browser code lives in `src/client.js` (a real module, served via `clientMain.toString()`), not in strings.
