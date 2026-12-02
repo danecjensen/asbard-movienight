@@ -22,5 +22,7 @@
 - Every person has one crayon color. Night and movie tiles repeat the same row of person markers in participant order (small multiples): filled in their color = yes, dashed and empty = not yet.
 - The What folder leads with the current leader (or "Tied for the lead", or "The pick"), then "Suggested" for everything else.
 - Generous gutters: `--gutter: clamp(24px, 5vw, 64px)` on every side. Phones stack the folders with a sticky row of section pills.
+- Guided picks (`src/process.js`) stay in the background: the board looks and works as before unless someone starts one. Their components (step tracker, swipe deck, cut turns, veto slip, ranked ballot, tiebreak) live in `guidePanel()` in `src/client.js`.
+- Secrets are stripped on the server per viewer (`publicProcess`, `redactNominations`). Never send slips, ballots, swipes, who suggested an anonymous movie, or who vetoed; show counts instead of names wherever names would reveal them.
 - Visual check: `node --import ./test/stubs/register.js scripts/preview.mjs [full|decided|empty]` saves screenshots to `dist/preview/`.
 - Browser code lives in `src/client.js` (a real module, served via `clientMain.toString()`), not in strings.

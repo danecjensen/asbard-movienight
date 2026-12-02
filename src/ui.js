@@ -4,6 +4,7 @@
 
 import { escapeHtml } from "./util.js";
 import { clientMain } from "./client.js";
+import { PRESETS } from "./process.js";
 
 const TMDB_NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 
@@ -78,7 +79,7 @@ document.getElementById("create").addEventListener("submit", async (e) => {
 }
 
 export function docPage({ doc, markdown, shareUrl, origin }) {
-  const boot = JSON.stringify({ doc, shareUrl, origin }).replace(/</g, "\\u003c");
+  const boot = JSON.stringify({ doc, shareUrl, origin, presets: PRESETS }).replace(/</g, "\\u003c");
   return shell({
     title: `${doc.title} · asbard`,
     head: `<link rel="alternate" type="text/markdown" href="${escapeHtml(shareUrl)}.md">
@@ -270,6 +271,87 @@ input:focus,select:focus{outline:2px solid var(--ink);outline-offset:0;border-co
 .how h2{font-size:20px;font-weight:600;margin:0 0 6px}
 .how p{margin:0;color:var(--muted)}
 
+
+/* guided picks */
+.guide{margin-top:28px}
+.wrap>.gpanel{margin-top:28px}
+.gpanel{background:var(--white);border-radius:24px;box-shadow:var(--shadow-panel);padding:24px;max-width:860px}
+.ghead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.gname{font-family:var(--serif);font-weight:400;font-size:clamp(24px,3vw,32px);letter-spacing:-.5px;line-height:1.1;margin:0}
+.gacts{display:flex;gap:16px}
+.gintro{margin:8px 0 18px;max-width:40em}
+.stepper{list-style:none;display:flex;flex-wrap:wrap;gap:8px 20px;margin:16px 0 4px;padding:0;font-size:14px;font-weight:600}
+.stepper li{display:flex;align-items:center;gap:8px;color:var(--muted)}
+.stepper .dot{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;font-family:var(--mono);font-size:12px;border:1px dashed #B9B3AA}
+.stepper .now{color:var(--ink)} .stepper .now .dot{border:1px solid var(--ink);background:var(--butter)}
+.stepper .done .dot{border:1px solid var(--ink);background:var(--lime);color:var(--ink)}
+.rules{margin:14px 0 4px;padding-left:22px;color:var(--muted);font-size:14px;max-width:44em;display:grid;gap:4px}
+.gbody{margin-top:18px}
+.glead{font-size:18px;margin:0 0 14px;max-width:36em}
+.gprog{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
+.small{font-size:13px}
+.ghist{margin-top:20px;border-top:1px dashed var(--hairline);padding-top:12px;font-size:14px}
+.ghist summary{cursor:pointer;font-weight:600}
+.ghist ul{margin:10px 0 0;padding-left:20px;display:grid;gap:4px;color:var(--muted)}
+.gtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.gtile{display:flex;flex-direction:column;gap:8px;padding:10px}
+.gtile .gt{display:grid;gap:2px}
+.gtile .t{font-weight:600;line-height:1.25}
+.gtile .meta{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.gtile.cut{opacity:.5}.gtile.cut .t{text-decoration:line-through}
+.gtile.ranked{border-color:var(--ink);background:var(--butter)}
+.gtile .pill{align-self:flex-start}
+.gposter{display:block;width:100%;aspect-ratio:2/3;border-radius:6px;background:var(--stone) center/cover no-repeat}
+.gposter.big{width:120px;flex:none;border:1px solid var(--ink)}
+.gsearch{max-width:420px;margin-bottom:12px}
+.gresult{display:flex;gap:18px;align-items:flex-start}
+.gwin{font-family:var(--serif);font-size:clamp(26px,3.4vw,36px);line-height:1.1;margin:0 0 6px}
+.gresult .pill{margin-top:10px}
+
+/* setup */
+.presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.preset{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:6px;align-content:start;border:1px solid var(--hairline);border-radius:14px;padding:14px 16px;background:var(--white);box-shadow:var(--shadow-paper)}
+.preset:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.preset.on{border-color:var(--ink);background:var(--sky)}
+.preset.own{cursor:default;background:var(--paper) var(--grain);border-style:dashed}
+.pname{font-weight:600;font-size:16px}
+.pblurb{font-size:14px;color:var(--muted);line-height:1.45}
+.opt{display:inline-flex;align-items:center;gap:10px;margin-top:14px;font-size:14px;font-weight:600}
+.opt input{width:76px}
+.gfoot{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px}
+
+/* swipe deck */
+.deck{position:relative;max-width:340px;margin:0 auto 14px}
+.swipe-card{position:relative;background:var(--white);border:1px solid var(--ink);border-radius:14px;overflow:hidden;box-shadow:var(--shadow-panel);touch-action:pan-y;user-select:none;cursor:grab;z-index:1}
+.swipe-card.drag{cursor:grabbing}
+.swipe-card.ghost{position:absolute;inset:0;transform:rotate(3deg) translateY(6px);z-index:0;box-shadow:none;border-color:var(--hairline);pointer-events:none}
+.sposter{display:block;width:100%;aspect-ratio:2/3;max-height:46vh;background:var(--stone) center/cover no-repeat}
+.sbody{padding:14px 16px 16px;display:grid;gap:6px}
+.sbody .t{font-family:var(--serif);font-weight:400;font-size:26px;line-height:1.1;margin:0}
+.sbody .meta{font-family:var(--mono);font-size:12px;color:var(--muted);margin:0}
+.sbody .ov{margin:0;font-size:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.stamp-yes,.stamp-no{position:absolute;top:18px;padding:4px 12px;border:2px solid;border-radius:8px;font-weight:600;font-size:22px;opacity:0;transition:opacity 120ms}
+.stamp-yes{left:16px;color:var(--green);transform:rotate(-12deg);background:#fffd}
+.stamp-no{right:16px;color:var(--red-deep);transform:rotate(12deg);background:#fffd}
+.swipe-card[data-lean="yes"] .stamp-yes,.swipe-card[data-lean="no"] .stamp-no{opacity:1}
+.swipe-actions{display:flex;justify-content:center;align-items:center;gap:18px;margin-bottom:6px}
+.pill.big{padding:12px 22px;font-size:16px}
+.pill:disabled{opacity:.45;cursor:not-allowed}
+
+/* cut turns */
+.turns{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 16px}
+.turn{font-size:13px;padding:3px 10px;border-radius:999px;border:1px dashed #B9B3AA;color:var(--muted)}
+.turn.now{border:1px solid var(--ink);background:var(--butter);color:var(--ink);font-weight:600}
+
+/* veto slip: a paper slip with checkable lines */
+.slip{display:grid;gap:6px;max-width:460px;padding:14px;margin-bottom:14px;background:var(--paper) var(--grain);border:1px dashed #B9B3AA;border-radius:4px}
+.slip-row{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;padding:6px 10px;border-radius:10px;font-family:var(--mono);font-size:14px}
+.slip-row:hover{background:var(--white)}
+.slip-row:focus-visible{outline:2px solid var(--ink)}
+.slip-row.on{background:var(--blush);outline:1px solid var(--ink)}
+.slip-row.blank{color:var(--muted)}
+.sthumb{width:28px;aspect-ratio:2/3;border-radius:3px;background:var(--stone) center/cover no-repeat;flex:none}
+
 @media (hover:hover) and (prefers-reduced-motion:no-preference){
   .tile{transition:transform 300ms var(--ease)}
   .sugg:hover,.night:hover{transform:rotate(-.6deg)}
@@ -288,6 +370,13 @@ input:focus,select:focus{outline:2px solid var(--ink);outline-offset:0;border-co
   .leader .ov,.leader .actions{grid-column:1/-1}
   .leader .ov{margin-top:14px}
   .leader .t{font-size:26px}
+  .gpanel{padding:18px;border-radius:20px}
+  .gtiles{grid-template-columns:1fr;gap:8px}
+  .gtile{flex-direction:row;align-items:center;gap:12px}
+  .gtile .gposter{width:46px;flex:none}
+  .gtile .gt{flex:1;min-width:0}
+  .gtile .pill{align-self:center}
+  .gresult{flex-direction:column}
   .bar{margin-bottom:20px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

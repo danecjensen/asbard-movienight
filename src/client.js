@@ -14,6 +14,15 @@ export function clientMain() {
   const open = new Set(); // expanded suggestion tiles
   const adding = { date: false, movie: false, note: false };
   let drawer = false;
+  // Guided picks (optional). Local, not-yet-sent choices live here so a live update doesn't wipe them.
+  let setup = false;
+  const setupOpts = { preset: "swipe", per_person: 5 };
+  let rulesOpen = false;
+  const swiped = new Map(); // nomination id -> like, sent but maybe not echoed back yet
+  let ballot = [];
+  let slip; // undefined = nothing chosen, null = blank slip, id = veto
+  let runoffChoice = null;
+  let dragging = false, pendingDoc = null;
   const app = document.getElementById("app");
 
   // One crayon color per person, in join order (Craft "bright" strength; ink text reads on all of them).
@@ -96,7 +105,10 @@ export function clientMain() {
     ws.onmessage = (e) => {
       if (e.data === "pong") return;
       const m = JSON.parse(e.data);
-      if (m.type === "doc" && m.doc.version >= doc.version) { doc = m.doc; render(); }
+      if (m.type === "doc" && m.doc.version >= doc.version) {
+        if (dragging) { pendingDoc = m.doc; return; }
+        doc = m.doc; render();
+      }
     };
     ws.onclose = () => { live = false; renderLive(); setTimeout(() => connect(), Math.min(15000, 1000 * 2 ** retry++)); };
   }
@@ -108,7 +120,8 @@ export function clientMain() {
     const pickedDate = f.decision?.date || null;
     const decided = !!(pickedId || pickedDate);
     const top = v.leaderboard[0]?.votes || 0;
-    const leaderIds = pickedId ? [pickedId] : top > 0 ? v.leaderboard.filter((r) => r.votes === top).map((r) => r.id) : [];
+    const guided = f.process?.status === "running";
+    const leaderIds = pickedId ? [pickedId] : top > 0 && !guided ? v.leaderboard.filter((r) => r.votes === top).map((r) => r.id) : [];
     const bestDate = !pickedDate && v.best_dates[0]?.available ? v.best_dates[0].date : null;
     return { pickedId, pickedDate, decided, top, leaderIds, bestDate };
   }
@@ -117,6 +130,16 @@ export function clientMain() {
   function answerHtml(st) {
     const f = doc.fields, v = doc.view, n = doc.participants.length;
     const title = (id) => "<em>" + esc(f.nominations.find((x) => x.id === id)?.movie.title || "a movie") + "</em>";
+    const gp = f.process;
+    if (gp?.status === "running") {
+      const stage = gp.stages[gp.current];
+      const label = gp.step?.type === "runoff" ? "tiebreaker" : stage.label.toLowerCase();
+      let s = "Picking the movie with " + esc(gp.name) + ": step " + (gp.current + 1) + " of " + gp.stages.length + ", " + esc(label) + ".";
+      const bd = v.best_dates[0];
+      if (st.pickedDate) s += " The night is " + esc(dowLong(st.pickedDate) + ", " + md(st.pickedDate)) + ".";
+      else if (bd && bd.available > 0) s += " " + esc(dowLong(bd.date) + ", " + md(bd.date)) + " works for " + bd.available + "\u00a0of\u00a0" + n + ".";
+      return s;
+    }
     if (st.decided) {
       const what = st.pickedId ? title(st.pickedId) : "a movie still to pick";
       const when = st.pickedDate ? esc(dowLong(st.pickedDate) + ", " + md(st.pickedDate)) : "a night still to pick";
@@ -139,6 +162,8 @@ export function clientMain() {
   }
 
   function waiting() {
+    const gp = doc.fields.process;
+    if (gp?.status === "running" && gp.step) return guideWaiting(gp);
     const w = doc.view.waiting_on;
     const groups = { "nights and votes": [], nights: [], votes: [] };
     for (const p of new Set([...w.dates, ...w.votes])) {
@@ -147,6 +172,190 @@ export function clientMain() {
     }
     const bits = Object.entries(groups).filter(([, ps]) => ps.length).map(([k, ps]) => listJoin(ps) + " for " + k);
     return bits.length ? "Waiting on " + bits.join("; ") + "." : "";
+  }
+
+  // ---------- guided picks ----------
+  const nameOf = (pid) => doc.participants.find((p) => p.id === pid)?.name || "someone";
+  const meId = () => doc.you?.participant_id;
+  const ordinal = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
+  const nomById = (id) => doc.fields.nominations.find((x) => x.id === id);
+  const titleOf = (id) => nomById(id)?.movie.title || "a movie";
+  const pts = (n) => n + "\u00a0pt" + (n === 1 ? "" : "s");
+
+  function guideWaiting(gp) {
+    const st = gp.step, me = meId();
+    const who = (ids) => listJoin(ids.map((id) => (id === me ? "you" : nameOf(id))));
+    switch (st.type) {
+      case "nominate": return st.waiting_on.length ? "Waiting on " + who(st.waiting_on) + " to suggest." : "";
+      case "swipe": return st.waiting_on.length ? "Waiting on " + who(st.waiting_on) + " to swipe." : "";
+      case "eliminate": return st.turn === me ? "Your turn to cut a movie." : nameOf(st.turn) + "'s turn to cut a movie.";
+      case "veto": return st.waiting_on.length ? "Waiting on " + who(st.waiting_on) + " for veto slips." : "";
+      case "vote": return st.waiting_on_count ? plural(st.waiting_on_count, "ballot", "ballots") + " still to come." : "";
+      case "runoff": return st.waiting_on_count ? plural(st.waiting_on_count, "tie-breaking vote", "tie-breaking votes") + " still to come." : "";
+    }
+    return "";
+  }
+
+  function historyLine(h) {
+    return esc(h.text)
+      .replace("{movies}", (h.ids || []).map((id) => "<em>" + esc(titleOf(id)) + "</em>").join(", "))
+      .replace("{scores}", (h.scores || []).map((r) => "<em>" + esc(titleOf(r.id)) + "</em> " + r.n + "\u00a0" + r.unit + (r.n === 1 ? "" : "s")).join(", "));
+  }
+
+  function poster(id, cls = "gposter") {
+    const n = nomById(id), m = n?.movie || {};
+    return `<span class="${cls} ${n?.status === "loading" ? "loading" : ""}" ${m.poster_url ? `style="background-image:url('${esc(m.poster_url)}')"` : ""}></span>`;
+  }
+  const metaOf = (m) => [m.year, m.runtime ? m.runtime + " min" : null, (m.genres || []).slice(0, 2).join(", ").toLowerCase() || null].filter(Boolean).join(", ");
+
+  function gtile(id, extra = "", cls = "") {
+    const m = nomById(id)?.movie || {};
+    return `<article class="tile gtile ${cls}">${poster(id)}<div class="gt"><span class="t">${esc(m.title || "Loading…")}</span><span class="meta">${esc(metaOf(m))}</span></div>${extra}</article>`;
+  }
+
+  // The swipe preset's rules mention its suggestion count; keep them in step with the option.
+  const presetRules = (key) => {
+    const r = boot.presets?.[key]?.rules || "";
+    return key === "swipe" ? r.replace("up to 5 movies", `up to ${setupOpts.per_person} movie${setupOpts.per_person === 1 ? "" : "s"}`) : r;
+  };
+
+  function setupPanel() {
+    const presets = boot.presets || {};
+    const sel = presets[setupOpts.preset];
+    return `<section class="wrap"><div class="gpanel" aria-labelledby="g-setup">
+      <div class="ghead"><h2 class="gname" id="g-setup">Pick the movie with a guided process</h2><button class="link" data-setup-close>Cancel</button></div>
+      <p class="muted gintro">Turns movie night into a little game. Everyone gets the same steps; the board keeps score. Without one, the board works as usual.</p>
+      <div class="presets" role="radiogroup" aria-label="Processes">
+        ${Object.entries(presets).map(([key, pr]) => `<button class="preset ${setupOpts.preset === key ? "on" : ""}" role="radio" aria-checked="${setupOpts.preset === key}" data-preset="${key}">
+          <span class="pname">${esc(pr.name)}</span><span class="pblurb">${esc(pr.blurb)}</span></button>`).join("")}
+        <div class="preset own"><span class="pname">Your own rules</span><span class="pblurb">Tell your AI how your group picks, with your board link. For example: “Set up a guided pick: everyone suggests two movies, then we vote with 3-2-1 points, and ties go to whoever's hosting.”</span></div>
+      </div>
+      ${sel ? `<ol class="rules">${presetRules(setupOpts.preset).split("\n").map((r) => `<li>${esc(r)}</li>`).join("")}</ol>` : ""}
+      ${setupOpts.preset === "swipe" ? `<label class="opt">Suggestions each <input type="number" min="1" max="10" value="${setupOpts.per_person}" id="perperson" aria-label="Suggestions each"></label>` : ""}
+      <div class="gfoot"><button class="pill primary" data-setup-start>Start ${esc(sel?.name || "")}</button><span class="muted small">Everyone on the board takes part.</span></div>
+    </div></section>`;
+  }
+
+  function guidePanel() {
+    const gp = doc.fields.process;
+    if (!gp) return setup && meId() ? setupPanel() : "";
+    const me = meId();
+    const steps = gp.stages.map((s, i) => {
+      const state = gp.status !== "running" || i < gp.current ? "done" : i === gp.current ? "now" : "later";
+      return `<li class="${state}"${state === "now" ? ' aria-current="step"' : ""}><span class="dot">${state === "done" ? "✓" : i + 1}</span>${esc(s.label)}</li>`;
+    }).join("");
+    let body = "";
+    if (gp.status !== "running") {
+      const r = gp.result;
+      body = r ? `<div class="gresult">${poster(r.nomination_id, "gposter big")}<div><p class="gwin"><em>${esc(titleOf(r.nomination_id))}</em> wins.</p><p class="muted">${esc(r.how[0].toUpperCase() + r.how.slice(1))}.</p>${me ? `<button class="pill small" data-endguide>Close</button>` : ""}</div></div>`
+        : `<p>${esc(gp.history.at(-1)?.text || "Finished without a pick.")}</p>${me ? `<button class="pill small" data-endguide>Close</button>` : ""}`;
+    } else if (!gp.you.taking_part) {
+      body = `<p class="muted">You're watching this one; it started before you joined.</p>`;
+    } else {
+      body = stepBody(gp, me);
+    }
+    return `<section class="wrap guide"><div class="gpanel" aria-labelledby="g-name">
+      <div class="ghead"><h2 class="gname" id="g-name">${esc(gp.name)}</h2>
+        <div class="gacts"><button class="link" data-rules aria-expanded="${rulesOpen}">Rules</button>
+        ${gp.status === "running" && me ? `<button class="link" data-advance>Skip ahead</button><button class="link" data-endguide>End</button>` : ""}</div></div>
+      <ol class="stepper">${steps}</ol>
+      ${rulesOpen ? `<ol class="rules">${gp.rules.split("\n").map((r) => `<li>${esc(r)}</li>`).join("")}</ol>` : ""}
+      <div class="gbody">${body}</div>
+      ${gp.history.length ? `<details class="ghist" ${gp.status !== "running" ? "open" : ""}><summary>What's happened (${gp.history.length})</summary><ul>${gp.history.map((h) => `<li>${historyLine(h)}</li>`).join("")}</ul></details>` : ""}
+    </div></section>`;
+  }
+
+  function stepBody(gp, me) {
+    const st = gp.step, stage = gp.stages[gp.current];
+    if (!st) return "";
+    if (st.type === "nominate") {
+      const left = stage.per_person - st.yours.length;
+      const done = st.done.includes(me);
+      return `<p class="glead">${stage.per_person === 1 ? "Suggest one movie" : `Suggest up to ${stage.per_person} movies`}${stage.anonymous ? ". It stays secret until everyone's in" : ""}.</p>
+        ${st.yours.length ? `<div class="gtiles">${st.yours.map((id) => gtile(id)).join("")}</div>` : ""}
+        ${done ? `<p class="muted">You're done suggesting.</p>` : `<div class="search gsearch"><input id="q" placeholder="${left === stage.per_person ? "Search for a movie" : `Search for another (${left} left)`}" autocomplete="off" aria-label="Search for a movie" value="${esc(document.getElementById("q")?.value || "")}"><div class="results" id="results" hidden></div></div>
+          ${st.yours.length ? `<button class="pill small" data-finish-nom>I'm done suggesting</button>` : ""}`}
+        <div class="gprog">${markers(st.done, "is done")}<span class="muted small">${st.done.length} of ${gp.attendees.length} done</span></div>`;
+    }
+    if (st.type === "swipe") {
+      const queue = st.to_swipe.filter((id) => !(id in st.yours) && !swiped.has(id));
+      const doneCount = st.to_swipe.length - queue.length;
+      const finished = gp.attendees.filter((a) => st.progress[a].swiped >= st.progress[a].total);
+      const progress = markers(finished, "is done swiping") + `<span class="muted small">${finished.length} of ${gp.attendees.length} done swiping</span>`;
+      if (!queue.length) return `<p class="glead">You've swiped on everything.</p><div class="gprog">${progress}</div>`;
+      const id = queue[0], m = nomById(id)?.movie || {};
+      return `<div class="deck">
+          ${queue[1] ? `<div class="swipe-card ghost" aria-hidden="true">${poster(queue[1], "sposter")}</div>` : ""}
+          <article class="swipe-card" id="swipecard" data-id="${id}" tabindex="0" aria-label="${esc(m.title || "Movie")}. Swipe right for yes, left for no.">
+            ${poster(id, "sposter")}
+            <div class="sbody"><h3 class="t">${esc(m.title || "Loading…")}</h3><p class="meta">${esc(metaOf(m))}</p>${m.overview ? `<p class="ov">${esc(m.overview)}</p>` : ""}
+            ${m.trailer_url ? `<a class="link" href="${esc(m.trailer_url)}" target="_blank" rel="noopener">Watch trailer</a>` : ""}</div>
+            <span class="stamp-yes" aria-hidden="true">Yes</span><span class="stamp-no" aria-hidden="true">Nope</span>
+          </article>
+        </div>
+        <div class="swipe-actions"><button class="pill big" data-swipe="no" aria-label="No">✕ Nope</button><span class="mono muted">${doneCount + 1} of ${st.to_swipe.length}</span><button class="pill big primary" data-swipe="yes" aria-label="Yes">♥ Yes</button></div>
+        <div class="gprog">${progress}</div>`;
+    }
+    if (st.type === "eliminate") {
+      const mine = st.turn === me;
+      const order = st.order.map((pid) => `<span class="turn ${pid === st.turn ? "now" : ""}">${esc(pid === me ? "You" : nameOf(pid))}</span>`).join("");
+      return `<p class="glead">${mine ? "Your turn. Cut the movie you least want to watch." : `${esc(nameOf(st.turn))}'s turn to cut a movie.`}</p>
+        <div class="turns" aria-label="Turn order, round ${st.round}">${order}</div>
+        <div class="gtiles">${gp.candidates.map((id) => gtile(id, mine ? `<button class="pill small" data-cut="${id}">Cut</button>` : "")).join("")}
+        ${st.cuts.map((c) => gtile(c.nomination_id, `<span class="muted small">Cut${c.pid ? " by " + esc(c.pid === me ? "you" : nameOf(c.pid)) : ""}</span>`, "cut")).join("")}</div>`;
+    }
+    if (st.type === "veto") {
+      const prog = `<div class="gprog">${markers(st.submitted, "turned in a slip")}<span class="muted small">${st.submitted.length} of ${gp.attendees.length} slips in</span></div>`;
+      if (st.yours) return `<p class="glead">Your slip is in${st.yours.nomination_id ? `: you vetoed <em>${esc(titleOf(st.yours.nomination_id))}</em>` : ": blank"}.</p>${prog}`;
+      return `<p class="glead">Veto one movie, or turn in a blank slip.${stage.vetoers_lose_vote ? " If you veto, you sit out the vote." : ""}</p>
+        <div class="slip" role="radiogroup" aria-label="Veto slip">
+          ${gp.candidates.map((id) => `<button class="slip-row ${slip === id ? "on" : ""}" role="radio" aria-checked="${slip === id}" data-slip="${id}">${poster(id, "sthumb")}<span>${esc(titleOf(id))}</span></button>`).join("")}
+          ${stage.allow_abstain ? `<button class="slip-row blank ${slip === null ? "on" : ""}" role="radio" aria-checked="${slip === null}" data-slip="">Blank slip (no veto)</button>` : ""}
+        </div>
+        <button class="pill primary" data-slip-send ${slip === undefined ? "disabled" : ""}>Turn in slip</button>${prog}`;
+    }
+    if (st.type === "vote") {
+      const prog = `<p class="muted small gprog">${st.submitted} of ${st.voters} ballots in. Ballots are secret.</p>`;
+      if (!st.you_vote) return `<p class="glead">You used a veto, so you sit this vote out.</p>${prog}`;
+      if (st.yours) return `<p class="glead">Your ballot is in: ${st.yours.map((id, i) => `${ordinal(i + 1)} <em>${esc(titleOf(id))}</em>`).join(", ")}.</p>${prog}`;
+      const need = Math.min(st.points.length, gp.candidates.length);
+      ballot = ballot.filter((id) => gp.candidates.includes(id)).slice(0, need);
+      return `<p class="glead">Tap movies in order of preference: ${st.points.slice(0, need).map((p, i) => `${ordinal(i + 1)} choice ${pts(p)}`).join(", ")}.</p>
+        <div class="gtiles">${gp.candidates.map((id) => {
+          const r = ballot.indexOf(id);
+          return gtile(id, `<button class="pill small ${r >= 0 ? "on" : ""}" data-rank="${id}" aria-pressed="${r >= 0}">${r >= 0 ? `${ordinal(r + 1)}, ${pts(st.points[r])}` : "Rank"}</button>`, r >= 0 ? "ranked" : "");
+        }).join("")}</div>
+        <button class="pill primary" data-ballot-send ${ballot.length < need ? "disabled" : ""}>Turn in ballot</button>${prog}`;
+    }
+    if (st.type === "runoff") {
+      const prog = `<p class="muted small gprog">${st.submitted} of ${st.voters} tie-breaking votes in.</p>`;
+      const head = `<p class="glead">${st.tied.map((id) => `<em>${esc(titleOf(id))}</em>`).join(" and ")} are tied. ${esc(st.label)}.</p>`;
+      if (!st.you_vote) return head + `<p class="muted">You're not voting in this tiebreak.</p>` + prog;
+      if (st.yours) return head + `<p>You chose <em>${esc(titleOf(st.yours))}</em>.</p>` + prog;
+      return head + `<div class="gtiles">${st.tied.map((id) => gtile(id, `<button class="pill small ${runoffChoice === id ? "on" : ""}" data-runoff="${id}">${runoffChoice === id ? "✓ Chosen" : "Choose"}</button>`)).join("")}</div>
+        <button class="pill primary" data-runoff-send ${runoffChoice ? "" : "disabled"}>Turn in vote</button>${prog}`;
+    }
+    return "";
+  }
+
+  function doSwipe(like) {
+    const card = document.getElementById("swipecard");
+    if (!card) return;
+    const id = card.dataset.id;
+    swiped.set(id, like);
+    card.style.transition = "transform 200ms ease-in";
+    card.style.transform = `translateX(${like ? 130 : -130}%) rotate(${like ? 18 : -18}deg)`;
+    card.dataset.lean = like ? "yes" : "no";
+    setTimeout(render, 190);
+    send([{ op: "swipe", params: { swipes: [{ nomination_id: id, like }] } }]).then((ok) => { if (!ok) { swiped.delete(id); render(); } });
+  }
+
+  function guidedWhat() {
+    const gp = doc.fields.process;
+    const ids = gp.candidates;
+    return `<p class="section-label">Being picked with ${esc(gp.name)}</p>
+      ${ids.length ? `<div class="tiles">${ids.map((id) => `<article class="tile sugg">${poster(id, "poster")}<span class="open"><span class="t">${esc(titleOf(id))}</span><span class="meta">${esc(metaOf(nomById(id)?.movie || {}))}</span></span></article>`).join("")}</div>`
+        : `<p class="empty">${gp.stages[gp.current]?.anonymous ? "Suggestions are secret until everyone's in." : "No movies in yet."}</p>`}`;
   }
 
   // ---------- render ----------
@@ -234,6 +443,8 @@ export function clientMain() {
   </div>` : ""}
 </div>
 
+${guidePanel()}
+
 <nav class="tabs wrap" aria-label="Sections">
   <a class="pill small" href="#when">When</a>
   <a class="pill small" href="#what">What</a>
@@ -269,7 +480,7 @@ export function clientMain() {
 
   <section class="folder what" id="what" aria-labelledby="h-what">
     <div class="tab"><h2 id="h-what">What</h2><span class="count">${f.nominations.length}</span></div>
-    ${leaders.length ? `<p class="section-label">${st.pickedId ? "The pick" : leaders.length > 1 ? "Tied for the lead" : "Current leader"}</p>
+    ${f.process?.status === "running" ? guidedWhat() : `    ${leaders.length ? `<p class="section-label">${st.pickedId ? "The pick" : leaders.length > 1 ? "Tied for the lead" : "Current leader"}</p>
     <div class="leaders">${leaders.map(leaderCard).join("")}</div>` : ""}
     <p class="section-label">${leaders.length ? "Suggested" : "Suggested movies"}</p>
     ${me ? `<div class="add" style="margin:0 0 12px">${adding.movie
@@ -278,6 +489,7 @@ export function clientMain() {
     <div class="tiles">
       ${suggestions.map(suggestionTile).join("") || `<p class="empty">${f.nominations.length ? "Nothing else suggested yet." : "No movies yet. Suggest one, or tell your AI your top five."}</p>`}
     </div>
+    ${me && !f.process ? `<div class="add"><button class="link" data-setup>Use a guided pick…</button></div>` : ""}`}
   </section>
 
   <div class="stack">
@@ -321,6 +533,63 @@ export function clientMain() {
     const submit = (id, fn) => document.getElementById(id)?.addEventListener("submit", (e) => { e.preventDefault(); fn(new FormData(e.target)); });
 
     document.getElementById("share")?.addEventListener("click", () => { drawer = !drawer; render(); });
+
+    // Guided picks
+    on("[data-setup]", () => { setup = true; render(); document.querySelector(".gpanel")?.scrollIntoView({ block: "start", behavior: "smooth" }); });
+    on("[data-setup-close]", () => { setup = false; render(); });
+    on("[data-preset]", (b) => { setupOpts.preset = b.dataset.preset; render(); });
+    document.getElementById("perperson")?.addEventListener("change", (e) => { setupOpts.per_person = Math.max(1, Math.min(10, Number(e.target.value) || 5)); render(); });
+    on("[data-setup-start]", async () => {
+      const params = { preset: setupOpts.preset };
+      if (setupOpts.preset === "swipe") {
+        params.stages = boot.presets.swipe.stages.map((s) => (s.type === "nominate" ? { ...s, per_person: setupOpts.per_person } : s));
+        params.rules = presetRules("swipe");
+      }
+      if (await send([{ op: "start_guided_pick", params }])) { setup = false; swiped.clear(); ballot = []; slip = undefined; runoffChoice = null; render(); }
+    });
+    on("[data-rules]", () => { rulesOpen = !rulesOpen; render(); });
+    on("[data-advance]", () => { if (confirm("Move on without the people who haven't acted yet?")) send([{ op: "advance_guided_pick", params: {} }]); });
+    on("[data-endguide]", () => {
+      const running = doc.fields.process?.status === "running";
+      if (!running || confirm("End the guided pick for everyone?")) send([{ op: "end_guided_pick", params: {} }]);
+    });
+    on("[data-finish-nom]", () => send([{ op: "finish_nominating", params: {} }]));
+    on("[data-swipe]", (b) => doSwipe(b.dataset.swipe === "yes"));
+    on("[data-cut]", (b) => send([{ op: "eliminate", params: { nomination_id: b.dataset.cut } }]));
+    on("[data-slip]", (b) => { slip = b.dataset.slip || null; render(); });
+    on("[data-slip-send]", async () => { if (await send([{ op: "veto", params: slip ? { nomination_id: slip } : { abstain: true } }])) slip = undefined; });
+    on("[data-rank]", (b) => { const id = b.dataset.rank; ballot = ballot.includes(id) ? ballot.filter((x) => x !== id) : [...ballot, id]; render(); });
+    on("[data-ballot-send]", async () => { if (await send([{ op: "rank_vote", params: { ranking: ballot } }])) ballot = []; });
+    on("[data-runoff]", (b) => { runoffChoice = b.dataset.runoff; render(); });
+    on("[data-runoff-send]", async () => { if (await send([{ op: "runoff_vote", params: { nomination_id: runoffChoice } }])) runoffChoice = null; });
+
+    // Swipe card: drag it, or use the buttons / arrow keys.
+    const card = document.getElementById("swipecard");
+    if (card) {
+      let x0 = null, dx = 0;
+      card.addEventListener("pointerdown", (e) => {
+        if (e.target.closest("a,button")) return;
+        x0 = e.clientX; dx = 0; dragging = true;
+        card.setPointerCapture(e.pointerId);
+        card.classList.add("drag");
+      });
+      card.addEventListener("pointermove", (e) => {
+        if (x0 === null) return;
+        dx = e.clientX - x0;
+        card.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`;
+        card.dataset.lean = dx > 40 ? "yes" : dx < -40 ? "no" : "";
+      });
+      const end = () => {
+        if (x0 === null) return;
+        x0 = null; dragging = false;
+        card.classList.remove("drag");
+        if (pendingDoc) { doc = pendingDoc; pendingDoc = null; }
+        if (Math.abs(dx) > 90) doSwipe(dx > 0);
+        else { card.style.transform = ""; card.dataset.lean = ""; }
+      };
+      card.addEventListener("pointerup", end);
+      card.addEventListener("pointercancel", end);
+    }
     app.querySelectorAll("[data-copy]").forEach((el) => el.addEventListener("focus", () => {
       el.select();
       navigator.clipboard?.writeText(el.value).then(() => toast("Link copied"), () => {});
@@ -381,6 +650,13 @@ export function clientMain() {
       }, 250);
     });
   }
+
+  document.addEventListener("keydown", (e) => {
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    if (!document.getElementById("swipecard")) return;
+    if (e.key === "ArrowRight") doSwipe(true);
+    if (e.key === "ArrowLeft") doSwipe(false);
+  });
 
   render();
   connect();

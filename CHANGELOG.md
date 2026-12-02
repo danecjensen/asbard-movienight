@@ -4,6 +4,14 @@ Each version that has been live has two git tags:
 `vX.Y.Z` on `main` (the source) and `deploy-vX.Y.Z` on `deploy` (the exact bundle that ran on Cloudflare).
 See [DEPLOYING.md](DEPLOYING.md) for how to deploy or roll back.
 
+## v0.4.0 (2026-12-02)
+Guided picks: optional step-by-step ways to choose the movie. Boards without one work exactly as before.
+- Presets: **Swipe match** (suggest up to N each, swipe right or left on the others'; a unanimous yes is a match), **The Egger** (suggest one each, take turns cutting until one is left), **Written slips** (anonymous nominations, one secret veto each, vetoers sit out a 2-1 points vote, tiebreakers: second choices, vetoers, non-supporters, then a draw).
+- Custom processes: tell your AI your group's rules with your board link; it builds them from suggest, swipe, cut, veto, vote and draw steps.
+- Steps advance when everyone's in; anyone can skip ahead or end. The winner becomes the board's pick.
+- Secrets stay secret on the server: suggestions while being collected, who suggested what, swipes, veto slips, ballots and who vetoed are never sent to anyone else.
+- New components: step tracker, swipe deck (drag, buttons or arrow keys), turn-by-turn cut list, veto slip, ranked ballot, tie-breaking vote, result with history.
+
 ## v0.3.0 (2026-11-30)
 Craft design system.
 - Lists are colored file folders (When, What, Notes, Activity) holding white tiles; Fraunces, Hanken Grotesk, JetBrains Mono.

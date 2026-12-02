@@ -185,3 +185,34 @@ test("web routes: create, page, markdown, ops, search", async () => {
   const notFound = await worker.fetch(new Request("https://asbard.com/nope/nopenope"), env, {});
   assert.equal(notFound.status, 404);
 });
+
+test("an AI sets up a custom guided pick from someone's own rules, and reads where it stands", async () => {
+  const env = fakeEnv();
+  const created = await tool(worker, env, "create_document", { type: "movie-night", your_name: "Dane" });
+  const link = created.personal_link;
+  const started = await tool(worker, env, "apply_operations", {
+    url: link,
+    agent_name: "Claude",
+    operations: [
+      {
+        op: "start_guided_pick",
+        params: {
+          name: "Two each, then 3-2-1",
+          rules: "Everyone suggests two movies.\nThen vote: 3 points for your favorite, 2 for second, 1 for third.\nNo spoilers.",
+          stages: [{ type: "nominate", per_person: 2 }, { type: "vote", points: [3, 2, 1] }],
+        },
+      },
+      { op: "nominate", params: { movies: [{ tmdb_id: 949 }, { tmdb_id: 603 }] } },
+    ],
+  });
+  assert.ok(!started.isError, JSON.stringify(started));
+  const read = await tool(worker, env, "get_document", { url: link });
+  const p = read.document.fields.process;
+  assert.equal(p.name, "Two each, then 3-2-1");
+  assert.equal(p.step.type, "vote", "Dane was the only person, so suggesting finished and voting began");
+  assert.deepEqual(p.stages.map((s) => s.type), ["nominate", "vote"]);
+  assert.match(read.markdown, /## Guided pick: Two each, then 3-2-1 \(step 2 of 2\)/);
+  assert.match(read.markdown, /> No spoilers\./);
+  assert.match(read.markdown, /rank_vote/);
+  assert.ok(read.operations.some((o) => o.name === "start_guided_pick" && /Swipe match/.test(o.description)));
+});
