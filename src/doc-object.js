@@ -36,9 +36,10 @@ export class DocObject extends DurableObject {
     return publicDoc(this.state.doc, { actor });
   }
 
-  markdown(url) {
+  markdown(url, token = null) {
     this.mustExist();
-    return markdownOf(this.state.doc, { url });
+    const actor = resolveActor(this.state.doc, this.state.secrets, token);
+    return markdownOf(this.state.doc, { url, actor });
   }
 
   // Full apply cycle: validate/prepare/apply atomically, save, broadcast, then enrich.

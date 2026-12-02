@@ -71,7 +71,7 @@ export default {
         const stub = docStub(env, ref.key);
         if (!(await stub.exists())) return html(notFoundPage(), 404);
         const share = `${url.origin}/${ref.space}/${ref.doc}`;
-        const md = await stub.markdown(share);
+        const md = await stub.markdown(share, url.searchParams.get("p"));
         const wantsMarkdown = m[3] || (request.headers.get("accept") || "").includes("text/markdown");
         if (wantsMarkdown) return new Response(md, { headers: { "content-type": "text/markdown; charset=utf-8" } });
         const doc = await stub.read(url.searchParams.get("p"));
@@ -100,7 +100,7 @@ export function makeApi(env) {
       return stub.read(ref.token || null);
     },
     async markdown(ref, url) {
-      return docStub(env, ref.key).markdown(url);
+      return docStub(env, ref.key).markdown(url, ref.token || null);
     },
     async apply(ref, { ops, token, via, agent }) {
       const stub = docStub(env, ref.key);

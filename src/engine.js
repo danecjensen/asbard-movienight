@@ -159,7 +159,14 @@ export function viewOf(doc) {
 }
 
 // What browsers and agents receive (never includes tokens).
-export function publicDoc(doc, { actor = null } = {}) {
+// A doc as one viewer may see it: the type strips anything secret from them (e.g. guided-pick ballots).
+function shownTo(doc, actor) {
+  const def = getType(doc.type);
+  return def.redact ? def.redact(doc, actor?.pid ?? null) : doc;
+}
+
+export function publicDoc(fullDoc, { actor = null } = {}) {
+  const doc = shownTo(fullDoc, actor);
   return {
     type: doc.type,
     title: doc.title,
@@ -174,7 +181,8 @@ export function publicDoc(doc, { actor = null } = {}) {
   };
 }
 
-export function markdownOf(doc, { url } = {}) {
+export function markdownOf(fullDoc, { url, actor = null } = {}) {
+  const doc = shownTo(fullDoc, actor);
   const def = getType(doc.type);
   const today = todayIn(doc.timezone);
   const people = Object.values(doc.participants).map((p) => p.name);

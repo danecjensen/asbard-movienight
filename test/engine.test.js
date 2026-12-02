@@ -113,7 +113,7 @@ test("enrichment fills poster, trailer, overview", async () => {
   assert.equal(n.movie.runtime, 170);
   assert.equal(n.movie.poster_url, "https://image.tmdb.org/t/p/w500/heat.jpg");
   assert.equal(n.movie.trailer_url, "https://www.youtube.com/watch?v=trailer949", "prefers official Trailer over Teaser");
-  assert.equal(doc.activity.at(-1).name, "asbard");
+  assert.notEqual(doc.activity.at(-1).name, "asbard", "details appear without an activity line");
 });
 
 test("enrichment failure marks the item instead of throwing", async () => {

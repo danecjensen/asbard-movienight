@@ -4,6 +4,10 @@
 
 import { DATE_SCHEMA, UserError, timeout, weekdayOf } from "../util.js";
 import { searchMovies, movieDetails } from "../providers/tmdb.js";
+import {
+  PRESETS, STAGE_SCHEMA, startProcess, endProcess, advanceProcess, checkNominateQuota, recordNominations,
+  finishNominating, recordSwipes, recordCut, recordVeto, recordBallot, recordRunoff, redactNominations, publicProcess, ordinal,
+} from "../process.js";
 
 const MOVIE_REF = {
   anyOf: [
@@ -27,7 +31,7 @@ export const movieNight = {
     "Plan a movie night together: pick a date everyone can make, nominate movies (posters, trailers and descriptions are pulled in automatically), vote, and lock in the pick.",
 
   initialFields() {
-    return { seq: 0, date_options: [], nominations: [], decision: null, notes: [] };
+    return { seq: 0, date_options: [], nominations: [], decision: null, notes: [], process: null };
   },
 
   providers: {
@@ -140,21 +144,27 @@ export const movieNight = {
       apply(doc, { movies }, ctx) {
         const f = doc.fields;
         const pid = requireActor(ctx);
+        // During a guided pick's suggest step, this is how people turn in their suggestions.
+        const forProcess = checkNominateQuota(doc, pid, movies.length);
+        const secret = forProcess && f.process.stages[f.process.current].anonymous;
         const added = [];
         const skipped = [];
         const enrich = [];
+        const ids = [];
         for (const m of movies) {
           const existing = f.nominations.find((n) => n.tmdb_id === m.tmdb_id);
           if (existing) {
             skipped.push(existing.movie.title || `#${m.tmdb_id}`);
+            ids.push(existing.id);
             continue;
           }
           const id = `n${++f.seq}`;
+          ids.push(id);
           f.nominations.push({
             id,
             tmdb_id: m.tmdb_id,
             by: pid,
-            votes: [pid],
+            votes: secret ? [] : [pid],
             added_at: ctx.now,
             status: "loading",
             movie: { title: m.title, year: m.year },
@@ -164,6 +174,10 @@ export const movieNight = {
         }
         let summary = added.length ? `nominated ${added.join(", ")}` : "nothing new to nominate";
         if (skipped.length) summary += ` (already nominated: ${skipped.join(", ")})`;
+        if (forProcess) {
+          recordNominations(doc, pid, ids, ctx.now);
+          if (secret) summary = movies.length === 1 ? "turned in a suggestion" : `turned in ${movies.length} suggestions`;
+        }
         return { summary, enrich };
       },
     },
@@ -174,6 +188,10 @@ export const movieNight = {
       apply(doc, { nomination_id }) {
         const f = doc.fields;
         const n = findNomination(f, nomination_id);
+        const p = f.process;
+        if (p?.status === "running" && (p.candidates.includes(nomination_id) || Object.values(p.state?.subs || {}).flat().includes(nomination_id))) {
+          throw new UserError("That movie is part of the guided pick that's running. End the guided pick first (end_guided_pick) to remove it.");
+        }
         f.nominations = f.nominations.filter((x) => x !== n);
         if (f.decision?.nomination_id === nomination_id) f.decision.nomination_id = null;
         return { summary: `withdrew ${n.movie.title || nomination_id}` };
@@ -227,6 +245,9 @@ export const movieNight = {
       },
       apply(doc, { date, nomination_id, clear }, ctx) {
         const f = doc.fields;
+        if (nomination_id && f.process?.status === "running") {
+          throw new UserError("A guided pick is choosing the movie. Let it finish, or end it (end_guided_pick) to pick by hand.");
+        }
         if (clear) {
           f.decision = null;
           return { summary: "cleared the decision" };
@@ -256,6 +277,107 @@ export const movieNight = {
       },
     },
 
+    start_guided_pick: {
+      description:
+        "Start a guided process for choosing the movie. Only when the person asks for one. Use a preset — " +
+        Object.entries(PRESETS).map(([k, v]) => `"${k}" (${v.name}: ${v.blurb})`).join("; ") +
+        " — or build a custom process from `stages`, in order. Stage types: nominate {per_person, anonymous, include_existing}, swipe {skip_own}, eliminate {order}, veto {allow_abstain, vetoers_lose_vote}, vote {points e.g. [3,2,1], eligible: everyone|non_vetoers, tiebreakers: most_second_choice|vetoers_runoff|non_supporters_runoff|random}, pick {method: random|most_votes}. If a process can end with more than one movie, a random draw settles it. Put the person's own wording of the rules in `rules`, including norms the board can't enforce (like 'no discussion'). Optional `attendees` (names) limits who takes part; default is everyone on the board. While it runs, people act with nominate (during a suggest step), finish_nominating, swipe, eliminate, veto, rank_vote and runoff_vote; get_document shows the current step and whose turn it is.",
+      params: {
+        type: "object",
+        properties: {
+          preset: { type: "string", enum: Object.keys(PRESETS) },
+          name: { type: "string", maxLength: 60 },
+          rules: { type: "string", maxLength: 2000 },
+          stages: { type: "array", minItems: 1, maxItems: 8, items: STAGE_SCHEMA },
+          attendees: { type: "array", maxItems: 30, items: { type: "string" } },
+        },
+      },
+      apply(doc, params, ctx) {
+        return startProcess(doc, params, ctx);
+      },
+    },
+
+    end_guided_pick: {
+      description: "End the guided pick (or close it once it's finished). The board goes back to normal; a movie it already picked stays picked.",
+      params: { type: "object", properties: {} },
+      apply(doc) {
+        return endProcess(doc);
+      },
+    },
+
+    advance_guided_pick: {
+      description:
+        "Move the guided pick past people who haven't acted yet (missing swipes count as no, missing slips as blank, missing ballots are skipped; in a cut step it skips the current turn). Only when the person asks.",
+      params: { type: "object", properties: {} },
+      apply(doc, _params, ctx) {
+        return advanceProcess(doc, ctx.now);
+      },
+    },
+
+    finish_nominating: {
+      description: "During a guided pick's suggest step: the acting person is done suggesting (they can stop short of the limit).",
+      params: { type: "object", properties: {} },
+      apply(doc, _params, ctx) {
+        return finishNominating(doc, requireActor(ctx), ctx.now);
+      },
+    },
+
+    swipe: {
+      description: "During a swipe step: swipe on movies for the acting person. like=true is a right swipe (yes), false is left (no). Send several at once.",
+      params: {
+        type: "object",
+        required: ["swipes"],
+        properties: {
+          swipes: {
+            type: "array",
+            minItems: 1,
+            maxItems: 50,
+            items: { type: "object", required: ["nomination_id", "like"], properties: { nomination_id: { type: "string" }, like: { type: "boolean" } } },
+          },
+        },
+      },
+      apply(doc, { swipes }, ctx) {
+        return recordSwipes(doc, requireActor(ctx), swipes, ctx.now);
+      },
+    },
+
+    eliminate: {
+      description: "During a cut step, on the acting person's turn: cut the movie they least want to watch.",
+      params: { type: "object", required: ["nomination_id"], properties: { nomination_id: { type: "string" } } },
+      apply(doc, { nomination_id }, ctx) {
+        return recordCut(doc, requireActor(ctx), nomination_id, ctx.now);
+      },
+    },
+
+    veto: {
+      description: "During a veto step: turn in the acting person's secret slip. Give nomination_id to veto that movie, or abstain=true for a blank slip.",
+      params: { type: "object", properties: { nomination_id: { type: "string" }, abstain: { type: "boolean" } } },
+      apply(doc, { nomination_id, abstain }, ctx) {
+        if (!nomination_id && !abstain) throw new UserError("Give nomination_id to veto a movie, or abstain=true for a blank slip.");
+        return recordVeto(doc, requireActor(ctx), abstain ? null : nomination_id, ctx.now);
+      },
+    },
+
+    rank_vote: {
+      description: "During a vote step: the acting person's secret ballot, best first (ranking[0] is 1st choice). Rank as many as the step has point values.",
+      params: {
+        type: "object",
+        required: ["ranking"],
+        properties: { ranking: { type: "array", minItems: 1, maxItems: 5, items: { type: "string" } } },
+      },
+      apply(doc, { ranking }, ctx) {
+        return recordBallot(doc, requireActor(ctx), ranking, ctx.now);
+      },
+    },
+
+    runoff_vote: {
+      description: "During a tie-breaking vote: the acting person picks one of the tied movies (only if they're one of the tie-breaking voters).",
+      params: { type: "object", required: ["nomination_id"], properties: { nomination_id: { type: "string" } } },
+      apply(doc, { nomination_id }, ctx) {
+        return recordRunoff(doc, requireActor(ctx), nomination_id, ctx.now);
+      },
+    },
+
     rename: {
       description: "Rename the document.",
       params: { type: "object", required: ["title"], properties: { title: { type: "string", minLength: 1, maxLength: 120 } } },
@@ -276,7 +398,7 @@ export const movieNight = {
         if (!n) return null;
         n.movie = details;
         n.status = "ready";
-        return `filled in details for ${details.title}`;
+        return null; // details just appear; no activity line (it would also leak secret suggestions)
       };
     } catch (err) {
       return (doc) => {
@@ -290,6 +412,15 @@ export const movieNight = {
   },
 
   // Computed facts for people and agents: leaderboard, best dates, who hasn't weighed in.
+  // What one viewer may see (secret suggestions, slips, ballots and swipes are stripped).
+  redact(doc, pid) {
+    if (!doc.fields.process) return doc;
+    const fields = structuredClone(doc.fields);
+    redactNominations(fields, pid);
+    fields.process = publicProcess(doc.fields.process, pid, doc);
+    return { ...doc, fields };
+  },
+
   view(doc) {
     const f = doc.fields;
     const pids = Object.keys(doc.participants);
@@ -318,7 +449,7 @@ export const movieNight = {
   markdown(doc, view) {
     const f = doc.fields;
     const name = (pid) => doc.participants[pid]?.name || "someone";
-    const lines = [];
+    const lines = guidedMarkdown(doc);
     if (f.decision && (f.decision.date || f.decision.nomination_id)) {
       const n = f.nominations.find((x) => x.id === f.decision.nomination_id);
       lines.push(
@@ -382,4 +513,59 @@ function sortDates(f) {
 function pretty(date) {
   const d = new Date(`${date}T12:00:00Z`);
   return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).replace(",", "");
+}
+
+// The guided pick, for agents reading the board as text. Uses the already-redacted public process.
+export function historyText(entry, titleOf) {
+  return entry.text
+    .replace("{movies}", (entry.ids || []).map(titleOf).join(", "))
+    .replace("{scores}", (entry.scores || []).map((r) => `${titleOf(r.id)} ${r.n} ${r.unit}${r.n === 1 ? "" : "s"}`).join(", "));
+}
+
+function guidedMarkdown(doc) {
+  const p = doc.fields.process;
+  if (!p) return [];
+  const name = (pid) => doc.participants[pid]?.name || "someone";
+  const titleOf = (id) => {
+    const n = doc.fields.nominations.find((x) => x.id === id);
+    return n ? `${n.movie.title || `TMDB #${n.tmdb_id}`} [${id}]` : id;
+  };
+  const steps = p.stages.map((s, i) => `${i + 1}. ${s.label}${p.status === "running" && i === p.current ? " (now)" : ""}`).join("  ");
+  const lines = [`## Guided pick: ${p.name} (${p.status === "running" ? `step ${p.current + 1} of ${p.stages.length}` : "finished"})`, "", steps, ""];
+  for (const r of p.rules.split("\n")) lines.push(`> ${r}`);
+  lines.push("");
+  const st = p.step;
+  if (p.status === "running" && st) {
+    const stage = p.stages[p.current];
+    if (st.type === "nominate") {
+      lines.push(`Now: each person suggests ${stage.per_person === 1 ? "one movie" : `up to ${stage.per_person} movies`}${stage.anonymous ? " (secret until everyone is done)" : ""} with \`nominate\`; \`finish_nominating\` to stop early.`);
+      lines.push(`Waiting on: ${st.waiting_on.map(name).join(", ") || "no one"}.`);
+      if (st.yours.length) lines.push(`Your suggestions: ${st.yours.map(titleOf).join(", ")}.`);
+    } else if (st.type === "swipe") {
+      lines.push("Now: everyone swipes right (like=true) or left on each movie with `swipe`.");
+      lines.push(`Waiting on: ${st.waiting_on.map((a) => `${name(a)} (${st.progress[a].swiped}/${st.progress[a].total})`).join(", ") || "no one"}.`);
+      const left = st.to_swipe.filter((id) => !(id in st.yours));
+      if (doc.fields.process.you.taking_part) lines.push(left.length ? `For you to swipe: ${left.map(titleOf).join(", ")}.` : "You've swiped on everything.");
+    } else if (st.type === "eliminate") {
+      lines.push(`Now: round ${st.round}. ${name(st.turn)} cuts one movie with \`eliminate\`. Turn order: ${st.order.map(name).join(", ")}.`);
+      for (const c of st.cuts) lines.push(`- Cut: ${titleOf(c.nomination_id)}${c.pid ? ` (by ${name(c.pid)})` : ""}`);
+    } else if (st.type === "veto") {
+      lines.push(`Now: everyone turns in one secret veto slip with \`veto\` (a movie, or abstain=true${stage.allow_abstain ? "" : " is not allowed here"}). ${st.submitted.length} of ${p.attendees.length} slips are in.`);
+      lines.push(`Waiting on: ${st.waiting_on.map(name).join(", ") || "no one"}.`);
+    } else if (st.type === "vote") {
+      lines.push(`Now: secret ranked vote with \`rank_vote\`: ${st.points.map((pt, i) => `${ordinal(i + 1)} choice ${pt} pt${pt === 1 ? "" : "s"}`).join(", ")}. ${st.submitted} of ${st.voters} ballots are in.`);
+      if (p.you.taking_part) lines.push(st.you_vote ? (st.yours ? "Your ballot is in." : "You haven't voted yet.") : "You sit out this vote (you used a veto).");
+    } else if (st.type === "runoff") {
+      lines.push(`Now: ${st.label} between ${st.tied.map(titleOf).join(" and ")} with \`runoff_vote\`. ${st.submitted} of ${st.voters} in.`);
+      if (p.you.taking_part) lines.push(st.you_vote ? (st.yours ? "Your tie-breaking vote is in." : "You're one of the tie-breaking voters.") : "You're not voting in this tiebreak.");
+    }
+    if (p.candidates.length) lines.push(`Still in: ${p.candidates.map(titleOf).join(", ")}.`);
+  }
+  if (p.result) lines.push(`**Picked: ${titleOf(p.result.nomination_id)}** (${p.result.how}).`);
+  if (p.history.length) {
+    lines.push("", "What happened:");
+    for (const h of p.history) lines.push(`- ${historyText(h, titleOf)}`);
+  }
+  lines.push("");
+  return lines;
 }
