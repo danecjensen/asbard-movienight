@@ -20,6 +20,7 @@ and pushes them.
 
 | Version | Source (main) | Bundle (deploy) |
 | --- | --- | --- |
+| v0.4.0 | `9f67d22` | `29bfacb` |
 | v0.3.0 | `3033fd6` | `3ef09bd` |
 | v0.2.0 | `d3949c6` | `6bd0c68` |
 | v0.1.0 | `0f31585` | `13086ea` |
