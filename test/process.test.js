@@ -33,11 +33,13 @@ test("swipe preset: a couple suggests, swipes, and a single match wins", async (
   await b.run("Dane", [{ op: "start_guided_pick", params: { preset: "swipe" } }]);
   await assert.rejects(
     b.run("Dane", [{ op: "nominate", params: { movies: [949, 27205, 603, 1124, 155, 11000].map((tmdb_id) => ({ tmdb_id })) } }]),
-    /allows 5 suggestions each; you have 5 left/,
+    /allows 2 suggestions each; you have 2 left/,
   );
-  await b.run("Dane", [nominate(IDS.heat), nominate(IDS.inception), { op: "finish_nominating", params: {} }]);
-  await b.run("Ana", [nominate(IDS.matrix), nominate(IDS.prestige), { op: "finish_nominating", params: {} }]);
-  assert.equal(b.doc.fields.process.stages[b.doc.fields.process.current].type, "swipe");
+  await b.run("Dane", [nominate(IDS.heat), nominate(IDS.inception)]);
+  await assert.rejects(b.run("Dane", [nominate(IDS.tdk)]), /already finished/, "exactly 2: a third is refused");
+  await b.run("Ana", [nominate(IDS.matrix), nominate(IDS.prestige)]);
+  assert.equal(b.doc.fields.process.stages[b.doc.fields.process.current].type, "swipe", "2 each moves straight on");
+  assert.ok(b.doc.fields.nominations.every((n) => n.votes.length === 0), "movies in the pot aren't votes");
 
   await assert.rejects(b.run("Dane", [{ op: "swipe", params: { swipes: [{ nomination_id: b.nomId(IDS.heat), like: true }] } }]), /your own suggestion/);
   const danes = b.view("Dane").fields.process.step;
@@ -55,8 +57,11 @@ test("swipe preset: a couple suggests, swipes, and a single match wins", async (
 test("swipe preset: several matches are settled by a draw; swipes are private", async () => {
   const b = await board(["Dane", "Ana"]);
   await b.run("Dane", [{ op: "start_guided_pick", params: { preset: "swipe" } }]);
-  await b.run("Dane", [nominate(IDS.heat), { op: "finish_nominating", params: {} }]);
-  await b.run("Ana", [nominate(IDS.matrix), { op: "finish_nominating", params: {} }]);
+  await assert.rejects(b.run("Dane", [nominate(IDS.heat), { op: "finish_nominating", params: {} }]), /exactly 2 movies here; you have 1 more/);
+  await b.run("Dane", [{ op: "end_guided_pick", params: {} }]);
+  await b.run("Dane", [{ op: "start_guided_pick", params: { stages: [{ type: "nominate", per_person: 1 }, { type: "swipe" }, { type: "pick" }] } }]);
+  await b.run("Dane", [nominate(IDS.heat)]);
+  await b.run("Ana", [nominate(IDS.matrix)]);
   await b.run("Dane", [{ op: "swipe", params: { swipes: [{ nomination_id: b.nomId(IDS.matrix), like: true }] } }]);
   const anaSees = JSON.stringify(b.view("Ana").fields.process);
   assert.ok(!anaSees.includes('"like"') && !anaSees.includes(`"${b.nomId(IDS.matrix)}":true`), "Ana can't see Dane's swipes");
@@ -226,7 +231,9 @@ test("party lobby: friends who join become players; begin locks the group; latec
   await b.run("Dane", [{ op: "start_guided_pick", params: { preset: "egger", lobby: true } }]);
   assert.equal(b.doc.fields.process.status, "lobby");
   assert.equal(b.view("Dane").fields.process.step.type, "lobby");
-  await assert.rejects(b.run("Dane", [nominate(IDS.heat)].map((o) => o).concat([{ op: "finish_nominating", params: {} }])), /hasn't begun yet/);
+  await b.run("Dane", [nominate(IDS.heat)]); // the Egger's suggest step is open during the lobby: this goes in the pot
+  assert.equal(b.view("Dane").fields.process.step.yours.length, 1);
+  await assert.rejects(b.run("Dane", [{ op: "advance_guided_pick", params: {} }]), /hasn't begun yet/);
   await b.run(null, [{ op: "join", params: { name: "Priya" } }]);
   await b.run(null, [{ op: "join", params: { name: "Sam" } }]);
   assert.deepEqual(b.doc.fields.process.attendees.map((pid) => b.doc.participants[pid].name), ["Dane", "Priya", "Sam"]);
@@ -238,4 +245,24 @@ test("party lobby: friends who join become players; begin locks the group; latec
   await b.run(null, [{ op: "join", params: { name: "Late Larry" } }]);
   assert.equal(b.view("Late Larry").fields.process.you.taking_part, false, "joined after it began: watching");
   assert.equal(b.doc.fields.process.attendees.length, 3);
+});
+
+test("swipe match party: movies go in the pot from the lobby, and the steps carry on from there", async () => {
+  const b = await board(["Dane"]);
+  await b.run("Dane", [{ op: "start_guided_pick", params: { preset: "swipe", lobby: true } }]);
+  await b.run("Dane", [nominate(IDS.heat), nominate(IDS.inception)]);
+  await b.run(null, [{ op: "join", params: { name: "Priya" } }]);
+  await b.run("Priya", [nominate(IDS.matrix)]);
+  const lobby = b.view("Priya").fields.process;
+  assert.equal(lobby.status, "lobby");
+  assert.deepEqual(lobby.step.done, [b.pidOf("Dane")]);
+  assert.equal(lobby.step.per_person, 2);
+  assert.equal(lobby.step.yours.length, 1);
+  await b.run("Dane", [{ op: "begin_guided_pick", params: {} }]);
+  assert.equal(b.doc.fields.process.stages[b.doc.fields.process.current].type, "nominate", "Priya still owes one movie");
+  await b.run("Priya", [nominate(IDS.prestige)]);
+  const p = b.doc.fields.process;
+  assert.equal(p.stages[p.current].type, "swipe");
+  assert.equal(p.candidates.length, 4, "all four movies are in the pot, including the ones added in the lobby");
+  assert.deepEqual(b.view("Dane").fields.process.step.to_swipe.sort(), [b.nomId(IDS.matrix), b.nomId(IDS.prestige)].sort(), "you swipe on everyone else's");
 });

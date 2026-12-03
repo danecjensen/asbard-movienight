@@ -164,7 +164,7 @@ export const movieNight = {
             id,
             tmdb_id: m.tmdb_id,
             by: pid,
-            votes: secret ? [] : [pid],
+            votes: forProcess ? [] : [pid], // a movie in a guided pick's pot isn't a vote
             added_at: ctx.now,
             status: "loading",
             movie: { title: m.title, year: m.year },
@@ -463,36 +463,39 @@ export const movieNight = {
     const f = doc.fields;
     const name = (pid) => doc.participants[pid]?.name || "someone";
     const lines = guidedMarkdown(doc);
-    if (f.decision && (f.decision.date || f.decision.nomination_id)) {
+    if (doc.party && f.decision?.nomination_id) {
+      const n = f.nominations.find((x) => x.id === f.decision.nomination_id);
+      if (n) lines.push(`**Picked:** ${n.movie.title}${n.movie.year ? ` (${n.movie.year})` : ""}`, "");
+    } else if (f.decision && (f.decision.date || f.decision.nomination_id)) {
       const n = f.nominations.find((x) => x.id === f.decision.nomination_id);
       lines.push(
         `**Decided:** ${f.decision.date ? pretty(f.decision.date) : "date TBD"} — ${n ? `${n.movie.title}${n.movie.year ? ` (${n.movie.year})` : ""}` : "movie TBD"}`,
         "",
       );
     }
-    lines.push("## Dates");
-    if (!view.best_dates.length) lines.push("_No dates yet._");
-    for (const d of view.best_dates) {
+    if (!doc.party) lines.push("## Dates");
+    if (!doc.party && !view.best_dates.length) lines.push("_No dates yet._");
+    for (const d of doc.party ? [] : view.best_dates) {
       lines.push(`- ${pretty(d.date)} — ${d.available} available${d.everyone ? " (everyone!)" : ""}${d.who.length ? `: ${d.who.join(", ")}` : ""}`);
     }
-    lines.push("", "## Nominations (most votes first)");
+    lines.push("", doc.party ? "## The pot" : "## Nominations (most votes first)");
     if (!f.nominations.length) lines.push("_No movies nominated yet._");
     for (const row of view.leaderboard) {
       const n = f.nominations.find((x) => x.id === row.id);
       const m = n.movie;
       const meta = [m.year, m.runtime ? `${m.runtime} min` : null, ...(m.genres || [])].filter(Boolean).join(" · ");
       lines.push(`- **[${n.id}] ${m.title || `TMDB #${n.tmdb_id}`}**${meta ? ` — ${meta}` : ""}`);
-      lines.push(`  - ${row.votes} vote(s): ${row.voters.join(", ")} · nominated by ${name(n.by)}`);
+      lines.push(doc.party ? `  - added by ${n.by ? name(n.by) : "someone"}` : `  - ${row.votes} vote(s): ${row.voters.join(", ")} · nominated by ${name(n.by)}`);
       if (m.overview) lines.push(`  - ${m.overview}`);
       if (m.trailer_url) lines.push(`  - Trailer: ${m.trailer_url}`);
       if (n.status === "loading") lines.push("  - _details loading…_");
     }
-    if (f.notes.length) {
+    if (f.notes.length && !doc.party) {
       lines.push("", "## Notes");
       for (const note of f.notes) lines.push(`- ${name(note.by)}: ${note.text}`);
     }
     const w = view.waiting_on;
-    if (w.dates.length || w.votes.length) {
+    if (!doc.party && (w.dates.length || w.votes.length)) {
       lines.push("", "## Waiting on");
       if (w.dates.length) lines.push(`- Availability: ${w.dates.join(", ")}`);
       if (w.votes.length) lines.push(`- Votes: ${w.votes.join(", ")}`);

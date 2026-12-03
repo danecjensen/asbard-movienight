@@ -258,7 +258,7 @@ test("guided paths: /start is Swipe match, parties live at /gp/<id>, every step 
     await worker.fetch(
       new Request("https://moviebunch.com/api/docs", {
         method: "POST",
-        body: JSON.stringify({ type: "movie-night", title: "Movie party", name: "Dane", guided: { preset: "swipe", per_person: 3 } }),
+        body: JSON.stringify({ type: "movie-night", title: "Movie party", name: "Dane", guided: { preset: "swipe", per_person: 7 } }),
       }),
       env,
       {},
@@ -271,8 +271,11 @@ test("guided paths: /start is Swipe match, parties live at /gp/<id>, every step 
   // An AI can use the party link directly.
   const host = await tool(worker, env, "get_document", { url: made.host_url });
   assert.equal(host.document.fields.process.status, "lobby");
-  assert.equal(host.document.fields.process.stages[0].per_person, 3);
-  assert.equal(host.document.fields.decision.date, host.document.today.date, "a party is tonight");
+  assert.equal(host.document.fields.process.stages[0].per_person, 2, "everyone adds exactly 2; the host can't change it");
+  assert.equal(host.document.fields.process.stages[0].exact, true);
+  assert.equal(host.document.party, true);
+  assert.equal(host.document.fields.decision, null, "a party has no dates");
+  assert.doesNotMatch(host.markdown, /## Dates|## Notes/);
   assert.equal(host.party_link, made.party_url);
   assert.equal(host.url, made.party_url);
 

@@ -16,7 +16,7 @@ export const ENGINE_OPS = {
   },
 };
 
-export function createDoc({ type, title, timezone = "America/Chicago", creatorName, now = new Date().toISOString() }) {
+export function createDoc({ type, title, timezone = "America/Chicago", creatorName, party = false, now = new Date().toISOString() }) {
   const def = getType(type);
   if (!def) throw new UserError(`Unknown document type "${type}".`);
   const doc = {
@@ -29,6 +29,7 @@ export function createDoc({ type, title, timezone = "America/Chicago", creatorNa
     fields: def.initialFields(),
     activity: [],
   };
+  if (party) doc.party = true; // a movie party (guided path): the board is just the pot and the pick
   const secrets = { tokens: {} };
   let creatorToken = null;
   if (creatorName) {
@@ -170,6 +171,7 @@ export function publicDoc(fullDoc, { actor = null } = {}) {
   const doc = shownTo(fullDoc, actor);
   return {
     type: doc.type,
+    party: !!doc.party,
     title: doc.title,
     timezone: doc.timezone,
     today: todayIn(doc.timezone),

@@ -18,9 +18,9 @@ export class DocObject extends DurableObject {
     });
   }
 
-  async create({ type, title, timezone, creatorName }) {
+  async create({ type, title, timezone, creatorName, party = false }) {
     if (this.state) throw new UserError("Document already exists.", 409);
-    const { doc, secrets, creatorToken } = createDoc({ type, title, timezone, creatorName });
+    const { doc, secrets, creatorToken } = createDoc({ type, title, timezone, creatorName, party });
     this.state = { doc, secrets };
     await this.save();
     return { creatorToken };

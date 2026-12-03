@@ -4,7 +4,7 @@ import { DocObject } from "./doc-object.js";
 import { handleMcp, parseDocUrl } from "./mcp.js";
 import { listOperations, listProviders } from "./engine.js";
 import { getType, TYPES } from "./types/index.js";
-import { UserError, json, randomId, todayIn } from "./util.js";
+import { UserError, json, randomId } from "./util.js";
 import { landingPage, docPage, startPage, APP_JS, APP_CSS, LLMS_TXT } from "./ui.js";
 import { PRESETS } from "./process.js";
 
@@ -63,24 +63,9 @@ export default {
         const result = { share_url: share, personal_url: `${share}?p=${out.creatorToken}` };
         // A movie party: open a guided pick's lobby right away and send the host to the phone wizard.
         if (body.guided?.preset) {
+          // A party is only about which movie: no dates, no options. (Swipe match: everyone adds exactly 2.)
           const params = { preset: body.guided.preset, lobby: true };
-          const per = Number(body.guided.per_person);
-          if (body.guided.preset === "swipe" && per >= 1 && per <= 10 && per !== 5) {
-            params.stages = PRESETS.swipe.stages.map((st) => (st.type === "nominate" ? { ...st, per_person: per } : st));
-            params.rules = PRESETS.swipe.rules.replace("up to 5 movies", `up to ${per} movie${per === 1 ? "" : "s"}`);
-          }
-          // A party is tonight: record today's date in the board's timezone as the night.
-          const tz = (await api.read({ ...out.ref, token: out.creatorToken })).timezone;
-          const tonight = todayIn(tz).date;
-          const started = await api.apply(out.ref, {
-            ops: [
-              { op: "add_date_options", params: { dates: [tonight] } },
-              { op: "decide", params: { date: tonight } },
-              { op: "start_guided_pick", params },
-            ],
-            token: out.creatorToken,
-            via: "web",
-          });
+          const started = await api.apply(out.ref, { ops: [{ op: "start_guided_pick", params }], token: out.creatorToken, via: "web" });
           if (started.error) return json({ error: started.error }, started.status || 400);
           const party = `${url.origin}/gp/${out.ref.doc}`;
           result.party_url = party;
@@ -198,6 +183,7 @@ export function makeApi(env) {
       const ref = party ? { space: "gp", doc: randomId(6) } : { space: randomId(6), doc: randomId(10) };
       ref.key = `${ref.space}/${ref.doc}`;
       const out = await docStub(env, ref.key).create({
+        party,
         type,
         title: title ? String(title).slice(0, 120) : undefined,
         timezone: validTimezone(timezone) ? timezone : "America/Chicago",

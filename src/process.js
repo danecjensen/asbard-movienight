@@ -26,6 +26,7 @@ export const STAGE_SCHEMA = {
     type: { type: "string", enum: Object.keys(STEP_LABELS) },
     label: { type: "string", maxLength: 40 },
     per_person: { type: "integer", description: "nominate: suggestions per person (1–10)" },
+    exact: { type: "boolean", description: "nominate: everyone must add exactly per_person movies (no finishing early)" },
     anonymous: { type: "boolean", description: "nominate/eliminate: hide who suggested or cut what" },
     include_existing: { type: "boolean", description: "nominate: also keep movies already on the board" },
     skip_own: { type: "boolean", description: "swipe: don't swipe on your own suggestions (default true)" },
@@ -42,14 +43,14 @@ export const STAGE_SCHEMA = {
 export const PRESETS = {
   swipe: {
     name: "Swipe match",
-    blurb: "Each of you suggests up to five movies, then swipes right or left on the others'. A movie everyone likes is a match.",
+    blurb: "Everyone adds 2 movies to the pot, then swipes yes or no on everyone else's. A movie everyone likes is a match.",
     rules: [
-      "Each person suggests up to 5 movies.",
-      "Everyone swipes on everyone else's suggestions: right for yes, left for no.",
-      "A movie everyone swiped right on is a match. One match wins; if there are several, one is drawn at random.",
-      "No match? The movie with the most right swipes wins (ties drawn at random).",
+      "Everyone adds 2 movies to the pot.",
+      "Then everyone swipes on every movie in the pot except their own: right for yes, left for no. Your own 2 already count as a yes.",
+      "A movie everyone said yes to is a match. One match wins; if there are several, one is drawn at random.",
+      "No match? The movie with the most yeses wins (ties drawn at random).",
     ].join("\n"),
-    stages: [{ type: "nominate", per_person: 5 }, { type: "swipe", skip_own: true }, { type: "pick", method: "random" }],
+    stages: [{ type: "nominate", per_person: 2, exact: true }, { type: "swipe", skip_own: true }, { type: "pick", method: "random" }],
   },
   egger: {
     name: "The Egger",
@@ -91,6 +92,7 @@ export function normalizeStage(raw) {
   switch (raw.type) {
     case "nominate":
       s.per_person = clampInt(raw.per_person ?? 1, 1, 10);
+      s.exact = !!raw.exact;
       s.anonymous = !!raw.anonymous;
       s.include_existing = !!raw.include_existing;
       break;
@@ -129,7 +131,7 @@ export function describeStages(stages) {
     .map((s) => {
       switch (s.type) {
         case "nominate":
-          return `${s.anonymous ? "Anonymously, everyone" : "Everyone"} suggests ${s.per_person === 1 ? "one movie" : `up to ${s.per_person} movies`}.`;
+          return `${s.anonymous ? "Anonymously, everyone" : "Everyone"} suggests ${s.per_person === 1 ? "one movie" : `${s.exact ? "" : "up to "}${s.per_person} movies`}.`;
         case "swipe":
           return `Everyone swipes right or left on ${s.skip_own ? "everyone else's" : "every"} suggestion. Movies everyone swiped right on are matches.`;
         case "eliminate":
@@ -517,10 +519,23 @@ function mustBeCandidate(p, id) {
 }
 
 // Before a nominate op applies: is this person allowed to add `count` more?
-export function checkNominateQuota(doc, pid, count) {
+// The suggest step that's accepting movies right now: the running one, or — while the lobby is open —
+// the first step, so people can add their movies to the pot as soon as they join.
+function openNominateStep(doc) {
   const p = doc.fields.process;
-  if (!p || p.status !== "running" || p.stages[p.current].type !== "nominate") return false;
-  const st = p.stages[p.current];
+  if (!p) return null;
+  if (p.status === "running" && p.stages[p.current].type === "nominate") return { p, st: p.stages[p.current] };
+  if (p.status === "lobby" && p.stages[0]?.type === "nominate") {
+    p.state ||= HANDLERS.nominate.init(); // collected now, used when it begins
+    return { p, st: p.stages[0] };
+  }
+  return null;
+}
+
+export function checkNominateQuota(doc, pid, count) {
+  const open = openNominateStep(doc);
+  if (!open) return false;
+  const { p, st } = open;
   if (!pid || !p.attendees.includes(pid)) throw new UserError("You're not taking part in this guided pick, so you can't suggest for it.", 403);
   if (p.state.done.includes(pid)) throw new UserError("You've already finished suggesting for this step.");
   const have = p.state.subs[pid]?.length || 0;
@@ -531,8 +546,7 @@ export function checkNominateQuota(doc, pid, count) {
 }
 
 export function recordNominations(doc, pid, ids, now) {
-  const p = doc.fields.process;
-  const st = p.stages[p.current];
+  const { p, st } = openNominateStep(doc);
   const list = (p.state.subs[pid] ||= []);
   for (const id of ids) if (!list.includes(id)) list.push(id);
   if (list.length >= st.per_person && !p.state.done.includes(pid)) p.state.done.push(pid);
@@ -541,7 +555,14 @@ export function recordNominations(doc, pid, ids, now) {
 }
 
 export function finishNominating(doc, pid, now) {
-  const { p } = inStep(doc, "nominate", pid);
+  const open = openNominateStep(doc);
+  if (!open) inStep(doc, "nominate", pid); // throws the right "not now" error
+  const { p, st } = open;
+  if (!pid || !p.attendees.includes(pid)) throw new UserError("You're not taking part in this guided pick.", 403);
+  const have = p.state.subs[pid]?.length || 0;
+  if (st.exact && have < st.per_person) {
+    throw new UserError(`Everyone adds exactly ${st.per_person} movies here; you have ${st.per_person - have} more to add.`);
+  }
   if (!p.state.done.includes(pid)) p.state.done.push(pid);
   settle(doc, now);
   return { summary: "finished suggesting" };
@@ -632,8 +653,8 @@ export function isSecretNomination(p, id) {
 export function redactNominations(fields, pid) {
   const p = fields.process;
   if (!p) return;
-  const st = p.status === "running" ? p.stages[p.current] : null;
-  if (st?.type === "nominate" && st.anonymous) {
+  const st = p.status === "running" ? p.stages[p.current] : p.status === "lobby" ? p.stages[0] : null;
+  if (st?.type === "nominate" && st.anonymous && p.state?.subs) {
     const others = Object.entries(p.state.subs).filter(([who]) => who !== pid).flatMap(([, ids]) => ids);
     const mine = p.state.subs[pid] || [];
     fields.nominations = fields.nominations.filter((n) => !others.includes(n.id) || mine.includes(n.id));
@@ -662,6 +683,15 @@ export function publicProcess(p, pid, doc) {
   };
   if (p.status === "lobby") {
     out.step = { type: "lobby", waiting_for: "begin_guided_pick" };
+    if (p.stages[0]?.type === "nominate") {
+      const subs = p.state?.subs || {}, done = p.state?.done || [];
+      Object.assign(out.step, {
+        per_person: p.stages[0].per_person,
+        done,
+        counts: Object.fromEntries(Object.entries(subs).map(([k, v]) => [k, v.length])),
+        yours: subs[pid] || [],
+      });
+    }
     return out;
   }
   if (!st || !p.state) return out;
