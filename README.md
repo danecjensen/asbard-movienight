@@ -69,10 +69,10 @@ See [CHANGELOG.md](CHANGELOG.md). Every live version is tagged (`vX.Y.Z` for the
 ## Deploy (Cloudflare)
 
 1. Secret: `TMDB_TOKEN` = your TMDB API Read Access Token (themoviedb.org → Settings → API).
-   Dashboard → Workers → moviebunch → Settings → Variables and Secrets, or `npx wrangler secret put TMDB_TOKEN`.
+   Dashboard → Workers → asbard (the Worker behind moviebunch.com) → Settings → Variables and Secrets, or `npx wrangler secret put TMDB_TOKEN`.
 2. Deploy: either connect this repo under Workers → Create → Import a repository (deploys on every
    push), or run `npx wrangler deploy`.
-3. The `routes` block in `wrangler.jsonc` serves the app at `moviebunch.com` (a zone on this account).
+3. The `routes` block in `wrangler.jsonc` serves the app at `moviebunch.com` and `www.moviebunch.com` (a zone on this account). The Worker keeps its original name, `asbard`, so existing boards stay put.
 
 TMDB’s API is free for non-commercial use with attribution (shown in the page footer);
 commercial use needs a license from TMDB.

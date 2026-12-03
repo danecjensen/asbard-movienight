@@ -177,7 +177,8 @@ export function publicDoc(fullDoc, { actor = null } = {}) {
     participants: Object.entries(doc.participants).map(([id, p]) => ({ id, name: p.name })),
     fields: doc.fields,
     view: viewOf(doc),
-    activity: doc.activity.slice(-20).reverse(),
+    // System lines (older boards logged enrichment) aren't sent: they're noise for people and agents.
+    activity: doc.activity.filter((a) => a.via !== "system").slice(-20).reverse(),
   };
 }
 

@@ -134,7 +134,7 @@ export async function handleMessage(msg, api, origin) {
       return ok(id, {
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "moviebunch", title: "MovieBunch", version: "0.5.0" },
+        serverInfo: { name: "moviebunch", title: "MovieBunch", version: "0.5.1" },
         instructions: INSTRUCTIONS,
       });
     }

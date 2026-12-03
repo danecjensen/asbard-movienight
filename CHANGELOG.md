@@ -4,10 +4,14 @@ Each version that has been live has two git tags:
 `vX.Y.Z` on `main` (the source) and `deploy-vX.Y.Z` on `deploy` (the exact bundle that ran on Cloudflare).
 See [DEPLOYING.md](DEPLOYING.md) for how to deploy or roll back.
 
+## v0.5.1 (2026-12-03)
+- Old system lines in board histories (from v0.1–v0.3) are no longer sent to browsers or agents.
+- Config and docs reflect that moviebunch.com runs on the original Worker, so every existing board is kept.
+
 ## v0.5.0 (2026-12-03)
 The app is now **MovieBunch 🍿**, at its own address, **moviebunch.com**.
 - New name everywhere people and AIs see it: wordmark, page titles, popcorn favicon, landing page, MCP server name and descriptions, text view, error messages.
-- Runs as its own Cloudflare Worker, `moviebunch`, on the moviebunch.com domain. Boards made before the move stay on the old address.
+- Served at moviebunch.com (www redirects to it). Every existing board and link keeps working.
 - Phone header fits on one line (connection status shows as a dot).
 
 ## v0.4.0 (2026-12-02)

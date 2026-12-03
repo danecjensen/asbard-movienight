@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "moviebunch",
+  "name": "asbard", // the Worker kept its original name; it serves moviebunch.com and holds every board
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
@@ -8,7 +8,7 @@
     "bindings": [{ "name": "DOCS", "class_name": "DocObject" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DocObject"] }]
-  ,"routes": [{ "pattern": "moviebunch.com", "custom_domain": true }]
+  ,"routes": [{ "pattern": "moviebunch.com", "custom_domain": true }, { "pattern": "www.moviebunch.com", "custom_domain": true }]
   //
   // Secret (set in the dashboard or with `npx wrangler secret put TMDB_TOKEN`):
   //   TMDB_TOKEN — TMDB "API Read Access Token" (or v3 API key)

@@ -148,3 +148,9 @@ test("public doc never leaks tokens", () => {
   assert.ok(Object.keys(secrets.tokens).length === 1);
   assert.ok(calls.length >= 0);
 });
+
+test("system lines stored by older versions are not sent to viewers", () => {
+  const { doc } = createDoc({ type: "movie-night", creatorName: "Dane" });
+  doc.activity.push({ at: new Date().toISOString(), name: "asbard", via: "system", agent: null, summary: "filled in details for Heat" });
+  assert.ok(!JSON.stringify(publicDoc(doc)).includes("asbard"));
+});
