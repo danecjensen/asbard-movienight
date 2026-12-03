@@ -4,6 +4,14 @@ Each version that has been live has two git tags:
 `vX.Y.Z` on `main` (the source) and `deploy-vX.Y.Z` on `deploy` (the exact bundle that ran on Cloudflare).
 See [DEPLOYING.md](DEPLOYING.md) for how to deploy or roll back.
 
+## v0.7.0 (2026-12-03)
+Guided paths at `/gp/<id>`, focused on Swipe match.
+- Each party gets one short, unguessable id: party link `/gp/<id>`, steps `/gp/<id>/<step>`, full board `/gp/<id>/board`, text view `/gp/<id>.md`.
+- `/start` opens Swipe match directly. Other processes, and the board's own guided-pick entry, are no longer referenced in the flow (their code and URLs remain).
+- A party records tonight as its night, so the board says "It's set: *The Matrix* on Thursday, Dec 3."
+- Swipe polish: the search box clears after adding a movie; a light haptic tap on swipe (Android).
+- Older `/g/<space>/<doc>` party links keep working; `/g` and `/gp` redirect to `/start`.
+
 ## v0.6.0 (2026-12-03)
 Movie parties: guided picks as phone-first, step-by-step workflows with their own URLs.
 - Start pages: `/start` lists the processes; `/start/swipe`, `/start/egger`, `/start/slips` open one (`/g` and `/g/<process>` redirect there).

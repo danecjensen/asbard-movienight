@@ -4,13 +4,17 @@
 export function clientMain() {
   const boot = window.__MOVIEBUNCH__;
   // The board's own address, also when we're on its phone wizard (/g/<space>/<doc>/<step>).
-  // On the wizard the URL is /g/<space>/<doc>/<step>; the board itself is /<space>/<doc>.
+  // `path` is the board's API address: /gp/<id> for a party, /<space>/<doc> for a regular board.
+  // (Older party links are /g/<space>/<doc>/<step>; the /g is dropped.)
   const path = (location.pathname.replace(/^\/g(?=\/)/, "").match(/^\/[A-Za-z0-9]+\/[A-Za-z0-9]+/) || [location.pathname.replace(/\/$/, "")])[0];
   const wizard = boot.mode === "wizard";
+  const isParty = path.startsWith("/gp/");
+  const boardPage = isParty ? `${path}/board` : path; // where the full board lives
+  const wizardBase = isParty ? path : `/g${path}`; // where the phone wizard lives
   const tokenKey = "moviebunch:" + path;
   let token = new URLSearchParams(location.search).get("p");
   if (token) localStorage.setItem(tokenKey, token);
-  else if ((token = localStorage.getItem(tokenKey)) && !wizard) history.replaceState(null, "", path + "?p=" + token);
+  else if ((token = localStorage.getItem(tokenKey)) && !wizard) history.replaceState(null, "", boardPage + "?p=" + token);
 
   let doc = boot.doc;
   let live = false;
@@ -27,6 +31,9 @@ export function clientMain() {
   let runoffChoice = null;
   let dragging = false, pendingDoc = null;
   const app = document.getElementById("app");
+
+  // Parties focus on Swipe match for now: the board's own "Use a guided pick…" entry (all processes) is hidden.
+  const SHOW_BOARD_GUIDED_ENTRY = false;
 
   // One crayon color per person, in join order (Craft "bright" strength; ink text reads on all of them).
   const CRAYONS = ["#56ABB9", "#E9C959", "#4AA25E", "#C7A1B6", "#EA9D51", "#528BAB", "#EE6B3A", "#BB9030", "#5D6F55", "#754054"];
@@ -78,7 +85,7 @@ export function clientMain() {
     if (data.joined) {
       token = data.joined.token;
       localStorage.setItem(tokenKey, token);
-      history.replaceState(null, "", (wizard ? location.pathname : path) + "?p=" + token);
+      history.replaceState(null, "", (wizard ? location.pathname : boardPage) + "?p=" + token);
       connect(true);
     }
     doc = data.document;
@@ -277,7 +284,7 @@ export function clientMain() {
     }
     return `<section class="wrap guide"><div class="gpanel" aria-labelledby="g-name">
       <div class="ghead"><h2 class="gname" id="g-name">${esc(gp.name)}</h2>
-        <div class="gacts"><a class="link" href="/g${path}${token ? `?p=${encodeURIComponent(token)}` : ""}">Phone view</a><button class="link" data-rules aria-expanded="${rulesOpen}">Rules</button>
+        <div class="gacts"><a class="link" href="${wizardBase}${token ? `?p=${encodeURIComponent(token)}` : ""}">Phone view</a><button class="link" data-rules aria-expanded="${rulesOpen}">Rules</button>
         ${gp.status === "running" && me ? `<button class="link" data-advance>Skip ahead</button><button class="link" data-endguide>End</button>` : gp.status === "lobby" && me ? `<button class="link" data-endguide>Cancel</button>` : ""}</div></div>
       <ol class="stepper">${steps}</ol>
       ${rulesOpen ? `<ol class="rules">${gp.rules.split("\n").map((r) => `<li>${esc(r)}</li>`).join("")}</ol>` : ""}
@@ -362,6 +369,7 @@ export function clientMain() {
   function doSwipe(like) {
     const card = document.getElementById("swipecard");
     if (!card) return;
+    navigator.vibrate?.(12);
     const id = card.dataset.id;
     swiped.set(id, like);
     card.style.transition = "transform 200ms ease-in";
@@ -379,12 +387,12 @@ export function clientMain() {
         : `<p class="empty">${gp.stages[gp.current]?.anonymous ? "Suggestions are secret until everyone's in." : "No movies in yet."}</p>`}`;
   }
 
-  // ---------- phone wizard (/g/<space>/<doc>/<step>) ----------
+  // ---------- phone wizard (/gp/<id>/<step>) ----------
   // One task per screen. The step comes from the board's state, and the URL always names it, so a
   // refresh or a reopened link lands on the right screen. Phones move on together via live updates.
   let cutChoice = null;
-  const partyUrl = () => `${boot.origin}/g${path}`;
-  const boardUrl = () => path + (token ? `?p=${encodeURIComponent(token)}` : "");
+  const partyUrl = () => `${boot.origin}${wizardBase}`;
+  const boardUrl = () => boardPage + (token ? `?p=${encodeURIComponent(token)}` : "");
 
   function wzQueue(gp) {
     const st = gp.step;
@@ -583,7 +591,7 @@ export function clientMain() {
   function renderWizard() {
     const gp = doc.fields.process, me = meId();
     const step = wzStep();
-    const target = `/g${path}/${step}` + (token ? `?p=${encodeURIComponent(token)}` : "");
+    const target = `${wizardBase}/${step}` + (token ? `?p=${encodeURIComponent(token)}` : "");
     if (location.pathname + location.search !== target) history.replaceState(null, "", target);
     const focusId = document.activeElement?.id;
     const scr = (SCREENS[step] || SCREENS.none)(gp, me);
@@ -751,7 +759,7 @@ ${guidePanel()}
     <div class="tiles">
       ${suggestions.map(suggestionTile).join("") || `<p class="empty">${f.nominations.length ? "Nothing else suggested yet." : "No movies yet. Suggest one, or tell your AI your top five."}</p>`}
     </div>
-    ${me && !f.process ? `<div class="add"><button class="link" data-setup>Use a guided pick…</button></div>` : ""}`}
+    ${SHOW_BOARD_GUIDED_ENTRY && me && !f.process ? `<div class="add"><button class="link" data-setup>Use a guided pick…</button></div>` : ""}`}
   </section>
 
   <div class="stack">
@@ -809,7 +817,7 @@ ${guidePanel()}
         params.rules = presetRules("swipe");
       }
       // Open the lobby, then go to the phone view, where the host shares the party link.
-      if (await send([{ op: "start_guided_pick", params }])) location.href = `/g${path}${token ? `?p=${encodeURIComponent(token)}` : ""}`;
+      if (await send([{ op: "start_guided_pick", params }])) location.href = `${wizardBase}${token ? `?p=${encodeURIComponent(token)}` : ""}`;
     });
     on("[data-rules]", () => { rulesOpen = !rulesOpen; render(); });
     on("[data-advance]", () => { if (confirm("Move on without the people who haven't acted yet?")) send([{ op: "advance_guided_pick", params: {} }]); });
@@ -909,6 +917,7 @@ ${guidePanel()}
         box.hidden = false;
         box.querySelectorAll("[data-id]").forEach((b) => b.addEventListener("click", async () => {
           adding.movie = false;
+          q.value = ""; // ready for the next search
           await send([{ op: "nominate", params: { movies: [{ tmdb_id: Number(b.dataset.id) }] } }]);
         }));
       }, 250);

@@ -1,4 +1,4 @@
-// End-to-end party check: two phones play a Swipe match through the real UI, from /start/swipe
+// End-to-end party check: two phones play a Swipe match through the real UI, from /start
 // to the result. No live socket in this harness, so phones reload to see each other's moves.
 //
 //   node --import ./test/stubs/register.js scripts/party-check.mjs
@@ -35,13 +35,14 @@ const step = (pg) => new URL(pg.url()).pathname.split("/").pop();
 
 // Host: /start/swipe → name → lobby
 const host = await phone();
-await host.goto("http://localhost:8788/start/swipe");
+await host.goto("http://localhost:8788/start");
 await host.fill('input[name="name"]', "Dane");
 await host.fill('input[name="per_person"]', "2");
-await Promise.all([host.waitForURL(/\/g\/\w+\/\w+\/lobby\?p=/), host.click('button[type="submit"]')]);
+await Promise.all([host.waitForURL(/\/gp\/\w+\/lobby\?p=/), host.click('button[type="submit"]')]);
 log("host after start:", step(host), "|", await host.textContent(".wz-h"));
 const partyLink = await host.inputValue(".wz-share input");
 log("party link:", partyLink.replace(/^http:\/\/localhost:8788/, ""));
+if (!/^http:\/\/localhost:8788\/gp\/[A-Za-z0-9]{6}$/.test(partyLink)) { console.error("PARTY CHECK FAILED: party link isn't /gp/<id>"); process.exit(1); }
 
 // Friend opens the party link, joins
 const friend = await phone();
@@ -50,7 +51,7 @@ log("friend lands on:", step(friend), "|", await friend.textContent(".wz-h"));
 await friend.fill("#wzname", "Priya");
 await friend.click('button[form="wzjoin"]');
 await friend.waitForSelector('.wz[data-step="lobby"]');
-log("friend after join:", step(friend), "| token in URL:", /\?p=/.test(friend.url()));
+log("friend after join:", new URL(friend.url()).pathname, "| token in URL:", /\?p=/.test(friend.url()));
 
 // Host sees Priya, starts
 await host.reload(); await host.waitForSelector(".wz-people");
@@ -95,7 +96,10 @@ await host.waitForSelector('.wz[data-step="result"]', { timeout: 5000 });
 log("host:", step(host), "|", (await host.textContent(".wz-result h1")).trim(), "|", (await host.textContent(".wz-result .wz-p")).trim());
 await friend.reload(); await friend.waitForSelector('.wz[data-step="result"]');
 log("friend:", step(friend), "|", (await friend.textContent(".wz-result h1")).trim());
+await Promise.all([friend.waitForURL(/\/gp\/\w+\/board\?p=/), friend.click('.wz-actions a[href*="/board"]')]);
+await friend.waitForSelector(".answer");
+log("friend's board:", new URL(friend.url()).pathname, "|", (await friend.textContent(".answer")).trim());
 await browser.close(); server.close();
 
-if (step(host) !== "result" || step(friend) !== "result") { console.error("PARTY CHECK FAILED"); process.exit(1); }
+if (step(host) !== "result" || !/\/board$/.test(new URL(friend.url()).pathname)) { console.error("PARTY CHECK FAILED"); process.exit(1); }
 console.log("PARTY CHECK PASSED");

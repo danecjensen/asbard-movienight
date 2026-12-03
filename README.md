@@ -32,9 +32,10 @@ Built on the Craft design system. One sentence at the top states the answer ("*H
 
 ## Movie parties
 
-At a party, open **moviebunch.com/start**, choose how the group picks (Swipe match, The Egger, Written slips), and
-send everyone the party link. Each person follows along on their phone: one task per screen, each step at its own URL
-(`/g/<board>/suggest`, `/g/<board>/swipe`, …), and everyone moves on together.
+At a party, open **moviebunch.com/start** to play **Swipe match**: everyone suggests a few movies on their phone, then
+swipes right or left on everyone else's. A movie everyone likes is a match. The host sends one party link
+(`moviebunch.com/gp/<id>`); each person follows along one task per screen, each step at its own URL
+(`/gp/<id>/suggest`, `/gp/<id>/swipe`, …), and everyone moves on together. The full board is at `/gp/<id>/board`.
 
 ## Guided picks (optional)
 

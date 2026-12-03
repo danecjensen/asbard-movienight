@@ -38,7 +38,7 @@ export function landingPage(types, origin = "https://moviebunch.com") {
     body: `<main class="landing">
   <a class="wordmark" href="/">MovieBunch <span aria-hidden="true">&#x1F37F;</span></a>
   <h1>Plan movie night <em>together</em>.</h1>
-  <p class="cta-row"><a class="pill primary big" href="/start">Start a movie party</a><span class="muted">Everyone picks on their phone, one step at a time.</span></p>
+  <p class="cta-row"><a class="pill primary big" href="/start">Start a movie party</a><span class="muted">Everyone suggests a few movies on their phone, then swipes. A movie everyone likes wins.</span></p>
   <p class="lede">Make a board, send the link to friends, and tell Claude or ChatGPT “I can do Wednesday or Thursday, and my top five are Heat, Inception, The Matrix, Arrival and Spirited Away.” Your nights and picks show up for everyone, posters and trailers included.</p>
   <form id="create" class="create">
     <span class="tab">New board</span>
@@ -81,7 +81,8 @@ document.getElementById("create").addEventListener("submit", async (e) => {
   });
 }
 
-// Start a movie party: /start lists the processes, /start/<preset> opens one (/g and /g/<preset> redirect here).
+// Start a movie party. /start opens Swipe match (the only party path for now); /start/<preset> opens a specific
+// process (unlisted); /g, /g/<preset> and /gp redirect here. The list view (key = null) is kept for later.
 export function startPage(presets, key, origin) {
   const pick = key ? presets[key] : null;
   const cards = Object.entries(presets)
@@ -90,7 +91,7 @@ export function startPage(presets, key, origin) {
   const body = pick
     ? `<main class="start">
   <a class="wordmark" href="/">MovieBunch <span aria-hidden="true">&#x1F37F;</span></a>
-  <p class="start-kicker"><a href="/start">Movie party</a></p>
+  <p class="start-kicker">Movie party</p>
   <h1>${escapeHtml(pick.name)}</h1>
   <p class="lede">${escapeHtml(pick.blurb)}</p>
   <ol class="rules">${pick.rules.split("\n").map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ol>

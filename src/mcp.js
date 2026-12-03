@@ -134,7 +134,7 @@ export async function handleMessage(msg, api, origin) {
       return ok(id, {
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "moviebunch", title: "MovieBunch", version: "0.6.0" },
+        serverInfo: { name: "moviebunch", title: "MovieBunch", version: "0.7.0" },
         instructions: INSTRUCTIONS,
       });
     }
@@ -162,7 +162,7 @@ export async function callTool(name, args, api, origin) {
         return toolResult({
           url: shareUrl(origin, ref),
           ...(doc.fields.process
-            ? { party_link: `${origin}/g/${ref.space}/${ref.doc}`, party_link_note: "Step-by-step phone view of the guided pick. Share it with everyone playing; each person joins with their name." }
+            ? { party_link: ref.space === "gp" ? `${origin}/gp/${ref.doc}` : `${origin}/g/${ref.space}/${ref.doc}`, party_link_note: "Step-by-step phone view of the guided pick. Share it with everyone playing; each person joins with their name." }
             : {}),
           document: doc,
           operations: api.operations(doc.type),
@@ -215,7 +215,7 @@ export async function callTool(name, args, api, origin) {
         return toolResult({
           share_link: url,
           personal_link: `${url}?p=${out.creatorToken}`,
-          party_start_links: Object.fromEntries(["swipe", "egger", "slips"].map((k) => [k, `${origin}/start/${k}`])),
+          party_start_link: `${origin}/start`,
           tell_the_user: `Created! Share ${url} with friends (each joins with their own name). Your personal link: ${url}?p=${out.creatorToken}`,
         });
       }
@@ -241,14 +241,17 @@ export function parseDocUrl(input) {
   } catch {
     throw new Error(`Not a valid MovieBunch link: ${input}`);
   }
-  // Board links (/space/doc, .md) and party links (/g/space/doc[/step]) both work.
+  // Party links: /gp/<id>, /gp/<id>/<step>, /gp/<id>/board, /gp/<id>.md
+  const gp = u.pathname.match(/^\/gp\/([A-Za-z0-9]{4,32})(?:\/[a-z-]{2,20})?(?:\.md)?\/?$/);
+  if (gp) return { space: "gp", doc: gp[1], key: `gp/${gp[1]}`, token: u.searchParams.get("p") || null };
+  // Board links (/space/doc, .md) and older party links (/g/space/doc[/step]) work too.
   const m = u.pathname.match(/^\/(?:g\/)?([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(?:\.md|\/[a-z-]{2,20})?\/?$/);
   if (!m) throw new Error(`Not a MovieBunch board link: ${input}. Expected something like https://<host>/AbC123/xYz78901`);
   return { space: m[1], doc: m[2], key: `${m[1]}/${m[2]}`, token: u.searchParams.get("p") || null };
 }
 
 function shareUrl(origin, ref) {
-  return `${origin}/${ref.space}/${ref.doc}`;
+  return ref.space === "gp" ? `${origin}/gp/${ref.doc}` : `${origin}/${ref.space}/${ref.doc}`;
 }
 
 function toolResult(data, isError = false) {
