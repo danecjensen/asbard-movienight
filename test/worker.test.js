@@ -237,3 +237,47 @@ test("www redirects to the bare domain, keeping the path and personal token", as
   assert.equal(res.status, 301);
   assert.equal(res.headers.get("location"), "https://moviebunch.com/AbC123/xYz7890?p=tok");
 });
+
+test("movie party URLs: start pages, one-step party creation, and a URL for every wizard step", async () => {
+  const env = fakeEnv();
+  const start = await worker.fetch(new Request("https://moviebunch.com/start"), env, {});
+  assert.equal(start.status, 200);
+  const startHtml = await start.text();
+  for (const k of ["swipe", "egger", "slips"]) assert.match(startHtml, new RegExp(`href="/start/${k}"`));
+  assert.equal((await worker.fetch(new Request("https://moviebunch.com/start/swipe"), env, {})).status, 200);
+  assert.equal((await worker.fetch(new Request("https://moviebunch.com/start/bowling"), env, {})).status, 404);
+
+  const res = await worker.fetch(
+    new Request("https://moviebunch.com/api/docs", {
+      method: "POST",
+      body: JSON.stringify({ type: "movie-night", title: "Movie party", name: "Dane", guided: { preset: "swipe", per_person: 3 } }),
+    }),
+    env,
+    {},
+  );
+  const made = await res.json();
+  assert.match(made.party_url, /^https:\/\/moviebunch\.com\/\w+\/\w+\/pick$/);
+  assert.match(made.host_url, /\/pick\?p=\w+$/);
+
+  const host = await tool(worker, env, "get_document", { url: made.personal_url });
+  const p = host.document.fields.process;
+  assert.equal(p.status, "lobby");
+  assert.equal(p.stages[0].per_person, 3);
+  assert.match(p.rules, /up to 3 movies/);
+  assert.equal(host.party_link, made.party_url);
+
+  for (const step of ["", "/join", "/lobby", "/swipe", "/vote", "/result"]) {
+    const r = await worker.fetch(new Request(made.party_url + step), env, {});
+    assert.equal(r.status, 200, step);
+    const page = await r.text();
+    assert.match(page, /"mode":"wizard"/);
+    assert.match(page, /<body class="wizard">/);
+  }
+  assert.equal((await worker.fetch(new Request("https://moviebunch.com/zzzzzz/zzzzzzzzzz/pick"), env, {})).status, 404);
+
+  // A friend opens the party link, joins with their name, and is in the lobby as a player.
+  const path = new URL(made.party_url).pathname.replace(/\/pick$/, "");
+  const joined = await (await worker.fetch(new Request(`https://moviebunch.com/api/d${path}/ops`, { method: "POST", body: JSON.stringify({ ops: [{ op: "join", params: { name: "Priya" } }] }) }), env, {})).json();
+  assert.equal(joined.document.fields.process.you.taking_part, true);
+  assert.equal(joined.document.fields.process.attendees.length, 2);
+});

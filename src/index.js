@@ -5,12 +5,16 @@ import { handleMcp, parseDocUrl } from "./mcp.js";
 import { listOperations, listProviders } from "./engine.js";
 import { getType, TYPES } from "./types/index.js";
 import { UserError, json, randomId } from "./util.js";
-import { landingPage, docPage, APP_JS, APP_CSS, LLMS_TXT } from "./ui.js";
+import { landingPage, docPage, startPage, APP_JS, APP_CSS, LLMS_TXT } from "./ui.js";
+import { PRESETS } from "./process.js";
 
 export { DocObject };
 
 const DOC_PATH = /^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(\.md)?\/?$/;
 const WS_PATH = /^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})\/ws$/;
+// The phone wizard for a board's guided pick; every step has its own URL (…/pick/swipe, …/pick/vote).
+const PICK_PATH = /^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})\/pick(?:\/([a-z-]{2,20}))?\/?$/;
+const START_PATH = /^\/start(?:\/([a-z]{2,20}))?\/?$/;
 const API_DOC = /^\/api\/d\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(\/ops|\/search)?$/;
 
 export default {
@@ -30,6 +34,12 @@ export default {
       if (path === "/llms.txt") return asset(LLMS_TXT.replaceAll("{origin}", url.origin), "text/plain; charset=utf-8");
       if (path === "/favicon.ico") return new Response(null, { status: 204 });
 
+      let s = path.match(START_PATH);
+      if (s && request.method === "GET") {
+        if (s[1] && !PRESETS[s[1]]) return html(notFoundPage(), 404);
+        return html(startPage(PRESETS, s[1] || null, url.origin));
+      }
+
       if (path === "/api/docs" && request.method === "POST") {
         const body = await request.json();
         const api = makeApi(env);
@@ -40,7 +50,21 @@ export default {
           timezone: body.timezone,
         });
         const share = `${url.origin}/${out.ref.space}/${out.ref.doc}`;
-        return json({ share_url: share, personal_url: `${share}?p=${out.creatorToken}` });
+        const result = { share_url: share, personal_url: `${share}?p=${out.creatorToken}` };
+        // A movie party: open a guided pick's lobby right away and send the host to the phone wizard.
+        if (body.guided?.preset) {
+          const params = { preset: body.guided.preset, lobby: true };
+          const per = Number(body.guided.per_person);
+          if (body.guided.preset === "swipe" && per >= 1 && per <= 10 && per !== 5) {
+            params.stages = PRESETS.swipe.stages.map((st) => (st.type === "nominate" ? { ...st, per_person: per } : st));
+            params.rules = PRESETS.swipe.rules.replace("up to 5 movies", `up to ${per} movie${per === 1 ? "" : "s"}`);
+          }
+          const started = await api.apply(out.ref, { ops: [{ op: "start_guided_pick", params }], token: out.creatorToken, via: "web" });
+          if (started.error) return json({ error: started.error }, started.status || 400);
+          result.party_url = `${share}/pick`;
+          result.host_url = `${share}/pick?p=${out.creatorToken}`;
+        }
+        return json(result);
       }
 
       let m = path.match(API_DOC);
@@ -62,6 +86,17 @@ export default {
           return json({ results });
         }
         return json({ error: "Not found" }, 404);
+      }
+
+      m = path.match(PICK_PATH);
+      if (m && request.method === "GET") {
+        const ref = { space: m[1], doc: m[2], key: `${m[1]}/${m[2]}` };
+        const stub = docStub(env, ref.key);
+        if (!(await stub.exists())) return html(notFoundPage(), 404);
+        const share = `${url.origin}/${ref.space}/${ref.doc}`;
+        const doc = await stub.read(url.searchParams.get("p"));
+        const md = await stub.markdown(share, url.searchParams.get("p"));
+        return html(docPage({ doc, markdown: md, shareUrl: share, origin: url.origin, mode: "wizard" }));
       }
 
       m = path.match(WS_PATH);

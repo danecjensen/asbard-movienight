@@ -8,12 +8,13 @@ import { PRESETS } from "./process.js";
 
 const TMDB_NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 
-function shell({ title, head = "", body }) {
+function shell({ title, head = "", body, bodyClass = "" }) {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FCF7F4">
 <title>${escapeHtml(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,7 +23,7 @@ function shell({ title, head = "", body }) {
 <link rel="stylesheet" href="/app.css">
 ${head}
 </head>
-<body>
+<body${bodyClass ? ` class="${bodyClass}"` : ""}>
 ${body}
 </body>
 </html>`;
@@ -37,6 +38,7 @@ export function landingPage(types, origin = "https://moviebunch.com") {
     body: `<main class="landing">
   <a class="wordmark" href="/">MovieBunch <span aria-hidden="true">&#x1F37F;</span></a>
   <h1>Plan movie night <em>together</em>.</h1>
+  <p class="cta-row"><a class="pill primary big" href="/start">Start a movie party</a><span class="muted">Everyone picks on their phone, one step at a time.</span></p>
   <p class="lede">Make a board, send the link to friends, and tell Claude or ChatGPT “I can do Wednesday or Thursday, and my top five are Heat, Inception, The Matrix, Arrival and Spirited Away.” Your nights and picks show up for everyone, posters and trailers included.</p>
   <form id="create" class="create">
     <span class="tab">New board</span>
@@ -79,10 +81,62 @@ document.getElementById("create").addEventListener("submit", async (e) => {
   });
 }
 
-export function docPage({ doc, markdown, shareUrl, origin }) {
-  const boot = JSON.stringify({ doc, shareUrl, origin, presets: PRESETS }).replace(/</g, "\\u003c");
+// Start a movie party: /start lists the processes, /start/<preset> opens one.
+export function startPage(presets, key, origin) {
+  const pick = key ? presets[key] : null;
+  const cards = Object.entries(presets)
+    .map(([k, p]) => `<a class="start-card" href="/start/${k}"><span class="pname">${escapeHtml(p.name)}</span><span class="pblurb">${escapeHtml(p.blurb)}</span></a>`)
+    .join("");
+  const body = pick
+    ? `<main class="start">
+  <a class="wordmark" href="/">MovieBunch <span aria-hidden="true">&#x1F37F;</span></a>
+  <p class="start-kicker"><a href="/start">Movie party</a></p>
+  <h1>${escapeHtml(pick.name)}</h1>
+  <p class="lede">${escapeHtml(pick.blurb)}</p>
+  <ol class="rules">${pick.rules.split("\n").map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ol>
+  <form id="start" class="start-form">
+    <label>Your name<input name="name" required maxlength="60" autocomplete="given-name" placeholder="Dane" enterkeyhint="go"></label>
+    ${key === "swipe" ? `<label>Suggestions each<input name="per_person" type="number" inputmode="numeric" min="1" max="10" value="5"></label>` : ""}
+    <button class="pill primary big" type="submit">Open the lobby</button>
+    <p class="muted small">Next, you'll get one link to send to everyone at the party.</p>
+    <p class="err" hidden></p>
+  </form>
+</main>
+<script>
+document.getElementById("start").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target), err = e.target.querySelector(".err"), btn = e.target.querySelector("button");
+  err.hidden = true; btn.disabled = true;
+  const res = await fetch("/api/docs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+    type: "movie-night", title: "Movie party", name: f.get("name"),
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    guided: { preset: ${JSON.stringify(key)}, per_person: Number(f.get("per_person") || 5) },
+  }) });
+  const data = await res.json();
+  if (!res.ok) { err.textContent = data.error; err.hidden = false; btn.disabled = false; return; }
+  location.href = data.host_url;
+});
+</script>`
+    : `<main class="start">
+  <a class="wordmark" href="/">MovieBunch <span aria-hidden="true">&#x1F37F;</span></a>
+  <h1>Start a movie party</h1>
+  <p class="lede">Choose how your group picks. Everyone follows along on their own phone, one step at a time.</p>
+  <nav class="start-cards" aria-label="Ways to pick">${cards}</nav>
+  <p class="muted">Rather just make a board? <a href="/">Plan a movie night</a>. Want your own rules? Make a board and tell your AI how your group picks.</p>
+</main>`;
   return shell({
-    title: `${doc.title} · MovieBunch`,
+    title: pick ? `${pick.name} · Start a movie party · MovieBunch` : "Start a movie party · MovieBunch",
+    head: `<meta name="description" content="${escapeHtml(pick ? pick.blurb : "Pick a movie with friends, one step at a time, on your phones.")}">`,
+    body,
+  });
+}
+
+export function docPage({ doc, markdown, shareUrl, origin, mode = "board" }) {
+  const boot = JSON.stringify({ doc, shareUrl, origin, presets: PRESETS, mode }).replace(/</g, "\\u003c");
+  const wizard = mode === "wizard";
+  return shell({
+    title: wizard ? `${doc.fields.process?.name || "Movie party"} · ${doc.title} · MovieBunch` : `${doc.title} · MovieBunch`,
+    bodyClass: wizard ? "wizard" : "",
     head: `<link rel="alternate" type="text/markdown" href="${escapeHtml(shareUrl)}.md">
 <meta name="description" content="${escapeHtml(doc.title)}, a shared ${escapeHtml(doc.type)} board on MovieBunch. AI agents: edit via the MCP server at ${escapeHtml(origin)}/mcp">`,
     body: `<main id="app">
