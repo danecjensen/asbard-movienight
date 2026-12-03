@@ -150,7 +150,7 @@ export function applyEnrichment(doc, applyFn, now = new Date().toISOString()) {
   if (!applyFn) return false;
   const summary = applyFn(doc);
   doc.version += 1;
-  if (summary) log(doc, { name: "asbard", via: "system" }, summary, now);
+  if (summary) log(doc, { name: "MovieBunch", via: "system" }, summary, now);
   return true;
 }
 
@@ -189,13 +189,13 @@ export function markdownOf(fullDoc, { url, actor = null } = {}) {
   const head = [
     `# ${doc.title}`,
     "",
-    `_${def.label} on asbard · today is ${today.weekday} ${today.date} (${doc.timezone}) · ${people.length ? `people: ${people.join(", ")}` : "no one has joined yet"}_`,
+    `_${def.label} on MovieBunch · today is ${today.weekday} ${today.date} (${doc.timezone}) · ${people.length ? `people: ${people.join(", ")}` : "no one has joined yet"}_`,
     "",
   ];
   const tail = [
     "",
     "---",
-    `AI agents: this document is editable through the asbard MCP server at ${url ? new URL(url).origin : "https://asbard.com"}/mcp${url ? ` — pass this URL to its tools: ${url}` : ""}.`,
+    `AI agents: this document is editable through the MovieBunch MCP server at ${url ? new URL(url).origin : "https://moviebunch.com"}/mcp${url ? ` — pass this URL to its tools: ${url}` : ""}.`,
   ];
   return [...head, def.markdown(doc, viewOf(doc)), ...tail].join("\n");
 }

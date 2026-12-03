@@ -2,9 +2,9 @@
 // Nothing outside this function is available in the browser.
 
 export function clientMain() {
-  const boot = window.__ASBARD__;
+  const boot = window.__MOVIEBUNCH__;
   const path = location.pathname.replace(/\/$/, "");
-  const tokenKey = "asbard:" + path;
+  const tokenKey = "moviebunch:" + path;
   let token = new URLSearchParams(location.search).get("p");
   if (token) localStorage.setItem(tokenKey, token);
   else if ((token = localStorage.getItem(tokenKey))) history.replaceState(null, "", path + "?p=" + token);
@@ -420,9 +420,9 @@ export function clientMain() {
     app.innerHTML = `
 <header class="top wrap">
   <div class="bar">
-    <a class="wordmark" href="/">asbard</a>
+    <a class="wordmark" href="/">MovieBunch <span aria-hidden="true">&#x1F37F;</span></a>
     <div class="right">
-      <span class="live ${live ? "on" : ""}" id="live">${live ? "Live" : "Connecting"}</span>
+      <span class="live ${live ? "on" : ""}" id="live" role="status" title="${live ? "Live updates on" : "Connecting"}">${live ? "Live" : "Connecting"}</span>
       <button class="pill small" id="share" aria-expanded="${drawer}">Invite friends</button>
     </div>
   </div>

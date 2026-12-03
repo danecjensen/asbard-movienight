@@ -1,11 +1,10 @@
-# asbard — movie night
+# MovieBunch 🍿
 
-Collaborative documents that people **and their AI agents** edit together. This repo is the
-engine plus the first document type: **movie night** (pick a date, nominate movies with posters
-and trailers from TMDB, vote, lock it in).
+**https://moviebunch.com** — plan movie night with friends, and let your AI do the typing.
 
-Tell Claude or ChatGPT *“I can do Wednesday or Thursday, and here are my top 5 movies”* along
-with your doc link, and it updates the doc for you.
+Pick a night everyone can make, suggest movies (posters, trailers and descriptions pulled in from TMDB),
+vote, or play a guided pick like Swipe match. Tell Claude or ChatGPT *"I can do Wednesday or Thursday,
+and here are my top 5 movies"* with your board link, and it updates the board for you.
 
 ## How it works
 
@@ -22,7 +21,7 @@ Claude/ChatGPT ──/mcp─────┘                                  │
 - **Edits are atomic**: validate → prepare → apply to a copy. Any failure changes nothing.
 - **Enrichment** runs after the save. The response waits up to 2.5s so agents usually get full
   cards back; anything slower fills in live for everyone.
-- **Identity = personal link.** `asbard.com/<space>/<doc>?p=<token>` tells the server who is
+- **Identity = personal link.** `moviebunch.com/<space>/<doc>?p=<token>` tells the server who is
   acting, so “I can do Wednesday” lands on the right person. Links without `?p=` can `join`.
 - **Agents without the connector** can still read the doc: every page is also served as
   markdown at `/<space>/<doc>.md` and the page itself points to `/mcp`.
@@ -46,7 +45,7 @@ A board can pick its movie with a guided process instead of free voting: **Swipe
 | `apply_operations(url, operations[])` | all-or-nothing edits, attributed to the link’s person |
 | `create_document(type, your_name)` | returns share + personal links |
 
-**Add to Claude:** Settings → Connectors → Add custom connector → URL `https://asbard.com/mcp`
+**Add to Claude:** Settings → Connectors → Add custom connector → URL `https://moviebunch.com/mcp`
 (or your `*.workers.dev/mcp` URL), authentication “No sign in”.
 
 ## Movie night operations
@@ -70,10 +69,10 @@ See [CHANGELOG.md](CHANGELOG.md). Every live version is tagged (`vX.Y.Z` for the
 ## Deploy (Cloudflare)
 
 1. Secret: `TMDB_TOKEN` = your TMDB API Read Access Token (themoviedb.org → Settings → API).
-   Dashboard → Workers → asbard → Settings → Variables and Secrets, or `npx wrangler secret put TMDB_TOKEN`.
+   Dashboard → Workers → moviebunch → Settings → Variables and Secrets, or `npx wrangler secret put TMDB_TOKEN`.
 2. Deploy: either connect this repo under Workers → Create → Import a repository (deploys on every
    push), or run `npx wrangler deploy`.
-3. Custom domain: uncomment the `routes` block in `wrangler.jsonc` once `asbard.com` is on the account.
+3. The `routes` block in `wrangler.jsonc` serves the app at `moviebunch.com` (a zone on this account).
 
 TMDB’s API is free for non-commercial use with attribution (shown in the page footer);
 commercial use needs a license from TMDB.

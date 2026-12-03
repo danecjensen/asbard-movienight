@@ -1,4 +1,6 @@
-# asbard — notes for agents
+# MovieBunch 🍿 — notes for agents
+
+MovieBunch (https://moviebunch.com) is a movie-night board that friends and their AI agents edit together.
 
 ## Version control (always)
 - Every change is a commit on `main` with a clear message; `npm test` passes first. Push after each commit.

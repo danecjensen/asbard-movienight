@@ -4,6 +4,12 @@ Each version that has been live has two git tags:
 `vX.Y.Z` on `main` (the source) and `deploy-vX.Y.Z` on `deploy` (the exact bundle that ran on Cloudflare).
 See [DEPLOYING.md](DEPLOYING.md) for how to deploy or roll back.
 
+## v0.5.0 (2026-12-03)
+The app is now **MovieBunch 🍿**, at its own address, **moviebunch.com**.
+- New name everywhere people and AIs see it: wordmark, page titles, popcorn favicon, landing page, MCP server name and descriptions, text view, error messages.
+- Runs as its own Cloudflare Worker, `moviebunch`, on the moviebunch.com domain. Boards made before the move stay on the old address.
+- Phone header fits on one line (connection status shows as a dot).
+
 ## v0.4.0 (2026-12-02)
 Guided picks: optional step-by-step ways to choose the movie. Boards without one work exactly as before.
 - Presets: **Swipe match** (suggest up to N each, swipe right or left on the others'; a unanimous yes is a match), **The Egger** (suggest one each, take turns cutting until one is left), **Written slips** (anonymous nominations, one secret veto each, vetoers sit out a 2-1 points vote, tiebreakers: second choices, vetoers, non-supporters, then a draw).

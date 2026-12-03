@@ -113,7 +113,7 @@ test("enrichment fills poster, trailer, overview", async () => {
   assert.equal(n.movie.runtime, 170);
   assert.equal(n.movie.poster_url, "https://image.tmdb.org/t/p/w500/heat.jpg");
   assert.equal(n.movie.trailer_url, "https://www.youtube.com/watch?v=trailer949", "prefers official Trailer over Teaser");
-  assert.notEqual(doc.activity.at(-1).name, "asbard", "details appear without an activity line");
+  assert.notEqual(doc.activity.at(-1).name, "MovieBunch", "details appear without an activity line");
 });
 
 test("enrichment failure marks the item instead of throwing", async () => {
@@ -135,10 +135,10 @@ test("view ranks movies by votes and dates by availability; markdown has ids and
   assert.equal(pub.view.leaderboard[0].id, "n2");
   assert.equal(pub.view.best_dates[0].date, "2026-12-04");
   assert.equal(pub.view.best_dates[0].everyone, true);
-  const md = markdownOf(d.state.doc, { url: "https://asbard.com/a/b" });
+  const md = markdownOf(d.state.doc, { url: "https://moviebunch.com/a/b" });
   assert.match(md, /\[n2\]/);
   assert.match(md, /today is \w+day \d{4}-\d{2}-\d{2}/);
-  assert.match(md, /asbard\.com\/mcp/);
+  assert.match(md, /moviebunch\.com\/mcp/);
 });
 
 test("public doc never leaks tokens", () => {

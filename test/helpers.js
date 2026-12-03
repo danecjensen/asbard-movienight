@@ -83,7 +83,7 @@ export function fakeEnv(extra = {}) {
 
 export async function rpc(worker, env, method, params, id = 1) {
   const res = await worker.fetch(
-    new Request("https://asbard.com/mcp", {
+    new Request("https://moviebunch.com/mcp", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),

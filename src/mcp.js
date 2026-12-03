@@ -6,22 +6,22 @@ import { TYPES } from "./types/index.js";
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-const INSTRUCTIONS = `asbard hosts collaborative documents (e.g. movie nights) that people and their AI agents edit together.
-When the user shares an asbard link, pass the full link — including any ?p=… personal token — as \`url\`.
+const INSTRUCTIONS = `MovieBunch hosts movie-night boards that friends and their AI agents edit together (pick a night, suggest movies, vote, guided picks).
+When the user shares a MovieBunch link, pass the full link — including any ?p=… personal token — as \`url\`.
 Workflow: get_document first (it lists the allowed operations, lookups, today's date and who "you" are) → search when you need an id (e.g. a movie) → apply_operations with all the edits for the user's message in one call.
 Act only on what the user actually said; never invent votes or availability for other people. Resolve relative dates ("Wednesday") using the document's \`today\`. After editing, tell the user briefly what changed.`;
 
 const URL_PROP = {
   type: "string",
-  description: "The asbard document link exactly as the user gave it, including any ?p=… personal token.",
+  description: "The MovieBunch board link exactly as the user gave it, including any ?p=… personal token.",
 };
 
 export const TOOLS = [
   {
     name: "get_document",
-    title: "Read an asbard document",
+    title: "Read a MovieBunch board",
     description:
-      "Read an asbard document from its link. Returns the current content, computed summary (e.g. leading movie, best date), who you are acting as, today's date in the document's timezone, the version, recent activity, and the exact operations and lookups this document type allows. Call this before editing.",
+      "Read a MovieBunch board from its link. Returns the current content, computed summary (e.g. leading movie, best date), who you are acting as, today's date in the document's timezone, the version, recent activity, and the exact operations and lookups this document type allows. Call this before editing.",
     inputSchema: { type: "object", properties: { url: URL_PROP }, required: ["url"] },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -44,7 +44,7 @@ export const TOOLS = [
   },
   {
     name: "apply_operations",
-    title: "Edit an asbard document",
+    title: "Edit a MovieBunch board",
     description:
       "Apply one or more operations to the document, all-or-nothing. Each operation is {op, params}; the allowed ops and their params come from get_document. Edits are attributed to the person behind the link (or to whoever `join`s first in the same call). Returns per-op summaries and the updated document.",
     inputSchema: {
@@ -79,7 +79,7 @@ export const TOOLS = [
   },
   {
     name: "create_document",
-    title: "Create an asbard document",
+    title: "Create a MovieBunch board",
     description: `Create a new collaborative document. Types: ${Object.values(TYPES)
       .map((t) => `"${t.type}" (${t.description})`)
       .join("; ")}. Returns a share link for others and a personal link for the creator.`,
@@ -134,7 +134,7 @@ export async function handleMessage(msg, api, origin) {
       return ok(id, {
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "asbard", title: "asbard", version: "0.1.0" },
+        serverInfo: { name: "moviebunch", title: "MovieBunch", version: "0.5.0" },
         instructions: INSTRUCTIONS,
       });
     }
@@ -223,22 +223,22 @@ export async function callTool(name, args, api, origin) {
   }
 }
 
-// Accepts "https://asbard.com/AbC123/xyz789?p=token", "asbard.com/AbC123/xyz789", or "AbC123/xyz789".
+// Accepts "https://moviebunch.com/AbC123/xyz789?p=token", "moviebunch.com/AbC123/xyz789", or "AbC123/xyz789".
 export function parseDocUrl(input) {
   if (typeof input !== "string" || !input.trim()) throw new Error("url is required.");
   let s = input.trim();
   if (!/^https?:\/\//i.test(s)) {
     const first = s.replace(/^\/+/, "").split("/")[0];
-    s = first.includes(".") ? `https://${s}` : `https://asbard.com/${s.replace(/^\/+/, "")}`;
+    s = first.includes(".") ? `https://${s}` : `https://moviebunch.com/${s.replace(/^\/+/, "")}`;
   }
   let u;
   try {
     u = new URL(s);
   } catch {
-    throw new Error(`Not a valid asbard link: ${input}`);
+    throw new Error(`Not a valid MovieBunch link: ${input}`);
   }
   const m = u.pathname.match(/^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(?:\.md)?\/?$/);
-  if (!m) throw new Error(`Not an asbard document link: ${input}. Expected something like https://<host>/AbC123/xYz78901`);
+  if (!m) throw new Error(`Not a MovieBunch board link: ${input}. Expected something like https://<host>/AbC123/xYz78901`);
   return { space: m[1], doc: m[2], key: `${m[1]}/${m[2]}`, token: u.searchParams.get("p") || null };
 }
 

@@ -1,4 +1,4 @@
-// asbard Worker: routes for the web UI, JSON API, live updates, markdown for agents, and /mcp.
+// MovieBunch Worker: routes for the web UI, JSON API, live updates, markdown for agents, and /mcp.
 
 import { DocObject } from "./doc-object.js";
 import { handleMcp, parseDocUrl } from "./mcp.js";
@@ -16,6 +16,11 @@ const API_DOC = /^\/api\/d\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(\/ops|\/sea
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // One address for everyone: www.moviebunch.com → moviebunch.com (personal links are stored per address).
+    if (url.hostname.startsWith("www.")) {
+      url.hostname = url.hostname.slice(4);
+      return Response.redirect(url.toString(), 301);
+    }
     const path = url.pathname;
     try {
       if (path === "/mcp") return handleMcp(request, makeApi(env));
@@ -155,7 +160,7 @@ function asset(body, type) {
 }
 
 function notFoundPage() {
-  return `<!doctype html><meta charset="utf-8"><title>Not found · asbard</title><link rel="stylesheet" href="/app.css"><main class="wrap"><h1>Not found</h1><p>That document doesn't exist. <a href="/">Start a new one</a>.</p></main>`;
+  return `<!doctype html><meta charset="utf-8"><title>Not found · MovieBunch</title><link rel="stylesheet" href="/app.css"><main class="wrap"><h1>Not found</h1><p>That board doesn't exist. <a href="/">Start a new one</a>.</p></main>`;
 }
 
 export { parseDocUrl };

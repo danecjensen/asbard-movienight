@@ -1,6 +1,6 @@
 # Deploying and rolling back
 
-The app runs as the Cloudflare Worker **asbard** (https://asbard.danecjensen.workers.dev) with one
+The app runs as the Cloudflare Worker **moviebunch** at **https://moviebunch.com** (also https://moviebunch.danecjensen.workers.dev) with one
 Durable Object class (`DocObject`, binding `DOCS`) and one secret (`TMDB_TOKEN`).
 
 ## Versions
@@ -17,6 +17,8 @@ The table below is the source of truth: every commit in it is on GitHub, so any 
 out by its SHA even before it has a tag. Claude's sessions aren't allowed to push tags, so after a
 deploy run `./scripts/tag-versions.sh` from your machine; it creates any missing tags from this table
 and pushes them.
+
+Versions up to v0.4.0 ran as the Worker **asbard** (asbard.danecjensen.workers.dev), before the app was named MovieBunch.
 
 | Version | Source (main) | Bundle (deploy) |
 | --- | --- | --- |
@@ -42,7 +44,7 @@ Claude's Cloudflare connector can upload a Worker but can't read GitHub directly
 3. Through the Cloudflare API: fetch `https://raw.githubusercontent.com/danecjensen/asbard-movienight/<deploy commit>/worker.mjs`
    with Browser Rendering (`POST /accounts/{id}/browser-rendering/content`), take the text inside `<pre>`,
    decode `&lt; &gt; &quot; &#39; &nbsp; &amp;` in a single pass, and **check the sha256 matches** before uploading.
-4. Upload with `PUT /accounts/{id}/workers/scripts/asbard` (multipart), metadata:
+4. Upload with `PUT /accounts/{id}/workers/scripts/moviebunch` (multipart), metadata:
    ```json
    { "main_module": "worker.mjs", "compatibility_date": "2026-11-01",
      "bindings": [{ "type": "durable_object_namespace", "name": "DOCS", "class_name": "DocObject" }],
@@ -53,7 +55,7 @@ Claude's Cloudflare connector can upload a Worker but can't read GitHub directly
 
 ## Roll back
 
-- **Fastest:** Cloudflare dashboard → Workers & Pages → asbard → Deployments → roll back to an earlier version.
+- **Fastest:** Cloudflare dashboard → Workers & Pages → moviebunch → Deployments → roll back to an earlier version.
 - **Any tagged version:** redeploy `deploy-vX.Y.Z` (steps 3–5 above), or `git checkout vX.Y.Z && npx wrangler deploy`.
 - Rolling back code does not roll back board data (it lives in Durable Object storage). Keep changes to
   the stored document shape backward compatible, so older versions can still read newer boards.

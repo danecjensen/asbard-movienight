@@ -21,7 +21,7 @@ function authFor(token) {
 
 async function cachedFetchJson(url, headers, ttl) {
   const cache = globalThis.caches?.default;
-  const cacheKey = new Request(`https://cache.asbard.internal/${encodeURIComponent(url.replace(/api_key=[^&]+/, ""))}`);
+  const cacheKey = new Request(`https://cache.moviebunch.internal/${encodeURIComponent(url.replace(/api_key=[^&]+/, ""))}`);
   if (cache) {
     try {
       const hit = await cache.match(cacheKey);

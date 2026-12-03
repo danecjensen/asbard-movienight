@@ -15,11 +15,11 @@ test("MCP handshake and tool list", async () => {
     clientInfo: { name: "test", version: "1" },
   });
   assert.equal(init.result.protocolVersion, "2025-06-18");
-  assert.equal(init.result.serverInfo.name, "asbard");
+  assert.equal(init.result.serverInfo.name, "moviebunch");
   assert.match(init.result.instructions, /get_document first/);
 
   const notif = await worker.fetch(
-    new Request("https://asbard.com/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) }),
+    new Request("https://moviebunch.com/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) }),
     env,
     {},
   );
@@ -28,15 +28,15 @@ test("MCP handshake and tool list", async () => {
   const list = await rpc(worker, env, "tools/list", {});
   assert.deepEqual(list.result.tools.map((t) => t.name), ["get_document", "search", "apply_operations", "create_document"]);
 
-  const get = await worker.fetch(new Request("https://asbard.com/mcp"), env, {});
+  const get = await worker.fetch(new Request("https://moviebunch.com/mcp"), env, {});
   assert.equal(get.status, 405);
 });
 
 test("parseDocUrl accepts full links, bare hosts and paths", () => {
-  assert.deepEqual(parseDocUrl("https://asbard.com/AbC123/xYz7890?p=tok"), { space: "AbC123", doc: "xYz7890", key: "AbC123/xYz7890", token: "tok" });
-  assert.equal(parseDocUrl("asbard.com/AbC123/xYz7890").key, "AbC123/xYz7890");
+  assert.deepEqual(parseDocUrl("https://moviebunch.com/AbC123/xYz7890?p=tok"), { space: "AbC123", doc: "xYz7890", key: "AbC123/xYz7890", token: "tok" });
+  assert.equal(parseDocUrl("moviebunch.com/AbC123/xYz7890").key, "AbC123/xYz7890");
   assert.equal(parseDocUrl("AbC123/xYz7890.md").key, "AbC123/xYz7890");
-  assert.throws(() => parseDocUrl("https://asbard.com/"), /Not an asbard document link/);
+  assert.throws(() => parseDocUrl("https://moviebunch.com/"), /Not a MovieBunch board link/);
 });
 
 test("Dane's message: 'I can do Wednesday or Thursday, here are my top 5 movies'", async () => {
@@ -108,7 +108,7 @@ test("link without a personal token: join, then personal link is returned", asyn
 
 test("errors come back as tool errors with useful messages", async () => {
   const env = fakeEnv();
-  const missing = await tool(worker, env, "get_document", { url: "https://asbard.com/zzzzzz/zzzzzzzzzz" });
+  const missing = await tool(worker, env, "get_document", { url: "https://moviebunch.com/zzzzzz/zzzzzzzzzz" });
   assert.equal(missing.isError, true);
   assert.match(missing.error, /not found/i);
 
@@ -148,7 +148,7 @@ test("slow movie API: edit returns quickly and details fill in afterwards", asyn
 test("web routes: create, page, markdown, ops, search", async () => {
   const env = fakeEnv();
   const res = await worker.fetch(
-    new Request("https://asbard.com/api/docs", {
+    new Request("https://moviebunch.com/api/docs", {
       method: "POST",
       body: JSON.stringify({ type: "movie-night", title: "</script><script>alert(1)</script>", name: "Dane", timezone: "America/Chicago" }),
     }),
@@ -169,7 +169,7 @@ test("web routes: create, page, markdown, ops, search", async () => {
   const token = new URL(personal_url).searchParams.get("p");
   const path = new URL(share_url).pathname;
   const ops = await worker.fetch(
-    new Request(`https://asbard.com/api/d${path}/ops`, {
+    new Request(`https://moviebunch.com/api/d${path}/ops`, {
       method: "POST",
       body: JSON.stringify({ p: token, ops: [{ op: "add_note", params: { text: "My place, 7pm" } }] }),
     }),
@@ -179,10 +179,10 @@ test("web routes: create, page, markdown, ops, search", async () => {
   const opsBody = await ops.json();
   assert.equal(opsBody.document.fields.notes[0].text, "My place, 7pm");
 
-  const search = await (await worker.fetch(new Request(`https://asbard.com/api/d${path}/search?provider=movies&q=matrix`), env, {})).json();
+  const search = await (await worker.fetch(new Request(`https://moviebunch.com/api/d${path}/search?provider=movies&q=matrix`), env, {})).json();
   assert.equal(search.results[0].id, 603);
 
-  const notFound = await worker.fetch(new Request("https://asbard.com/nope/nopenope"), env, {});
+  const notFound = await worker.fetch(new Request("https://moviebunch.com/nope/nopenope"), env, {});
   assert.equal(notFound.status, 404);
 });
 
@@ -215,4 +215,25 @@ test("an AI sets up a custom guided pick from someone's own rules, and reads whe
   assert.match(read.markdown, /> No spoilers\./);
   assert.match(read.markdown, /rank_vote/);
   assert.ok(read.operations.some((o) => o.name === "start_guided_pick" && /Swipe match/.test(o.description)));
+});
+
+test("branding: MovieBunch on every page and in the MCP handshake", async () => {
+  const env = fakeEnv();
+  const landing = await (await worker.fetch(new Request("https://moviebunch.com/"), env, {})).text();
+  assert.match(landing, /<title>MovieBunch 🍿/);
+  assert.match(landing, /class="wordmark" href="\/">MovieBunch <span aria-hidden="true">&#x1F37F;<\/span>/);
+  assert.match(landing, /moviebunch\.com\/mcp/);
+  const created = await tool(worker, env, "create_document", { type: "movie-night", title: "Friday", your_name: "Dane" });
+  const page = await (await worker.fetch(new Request(created.personal_link), env, {})).text();
+  assert.match(page, /<title>Friday · MovieBunch<\/title>/);
+  assert.match(page, /window\.__MOVIEBUNCH__/);
+  const app = await (await worker.fetch(new Request("https://moviebunch.com/app.js"), env, {})).text();
+  assert.match(app, /MovieBunch <span aria-hidden="true">&#x1F37F;<\/span>/);
+  assert.doesNotMatch(landing + page + app, /asbard/i);
+});
+
+test("www redirects to the bare domain, keeping the path and personal token", async () => {
+  const res = await worker.fetch(new Request("https://www.moviebunch.com/AbC123/xYz7890?p=tok"), fakeEnv(), {});
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get("location"), "https://moviebunch.com/AbC123/xYz7890?p=tok");
 });

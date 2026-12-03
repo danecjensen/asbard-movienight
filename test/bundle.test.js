@@ -10,7 +10,7 @@ import { installFakeTmdb } from "./helpers.js";
 installFakeTmdb();
 
 test("bundle loads and serves the movie-night flow end to end", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "asbard-bundle-"));
+  const dir = mkdtempSync(join(tmpdir(), "moviebunch-bundle-"));
   const file = join(dir, "worker.mjs");
   writeFileSync(file, buildBundle());
   const mod = await import(file);
@@ -39,7 +39,7 @@ test("bundle loads and serves the movie-night flow end to end", async () => {
 
   const call = async (name, args) => {
     const res = await worker.fetch(
-      new Request("https://asbard.test/mcp", {
+      new Request("https://moviebunch.test/mcp", {
         method: "POST",
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
       }),
@@ -59,6 +59,6 @@ test("bundle loads and serves the movie-night flow end to end", async () => {
 
   const page = await worker.fetch(new Request(created.personal_link), env, {});
   assert.equal(page.status, 200);
-  const app = await (await worker.fetch(new Request("https://asbard.test/app.js"), env, {})).text();
+  const app = await (await worker.fetch(new Request("https://moviebunch.test/app.js"), env, {})).text();
   assert.doesNotThrow(() => new Function(app), "client script parses");
 });

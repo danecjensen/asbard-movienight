@@ -18,6 +18,7 @@ function shell({ title, head = "", body }) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;1,9..144,400&family=Hanken+Grotesk:wght@400;600&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="/app.css">
 ${head}
 </head>
@@ -28,13 +29,13 @@ ${body}
 }
 
 
-export function landingPage(types, origin = "https://asbard.com") {
+export function landingPage(types, origin = "https://moviebunch.com") {
   const options = types.map((t) => `<option value="${t.type}">${escapeHtml(t.label)}</option>`).join("");
   return shell({
-    title: "asbard: plan things together, with your AI",
-    head: `<meta name="description" content="Shared planning boards that you, your friends and your AI agents edit together.">`,
+    title: "MovieBunch \u{1F37F} Plan movie night together, with your AI",
+    head: `<meta name="description" content="Plan movie night with friends. Pick a night, suggest movies, and let your AI update the board for you.">`,
     body: `<main class="landing">
-  <a class="wordmark" href="/">asbard</a>
+  <a class="wordmark" href="/">MovieBunch <span aria-hidden="true">&#x1F37F;</span></a>
   <h1>Plan movie night <em>together</em>.</h1>
   <p class="lede">Make a board, send the link to friends, and tell Claude or ChatGPT “I can do Wednesday or Thursday, and my top five are Heat, Inception, The Matrix, Arrival and Spirited Away.” Your nights and picks show up for everyone, posters and trailers included.</p>
   <form id="create" class="create">
@@ -81,9 +82,9 @@ document.getElementById("create").addEventListener("submit", async (e) => {
 export function docPage({ doc, markdown, shareUrl, origin }) {
   const boot = JSON.stringify({ doc, shareUrl, origin, presets: PRESETS }).replace(/</g, "\\u003c");
   return shell({
-    title: `${doc.title} · asbard`,
+    title: `${doc.title} · MovieBunch`,
     head: `<link rel="alternate" type="text/markdown" href="${escapeHtml(shareUrl)}.md">
-<meta name="description" content="${escapeHtml(doc.title)}, a shared ${escapeHtml(doc.type)} board on asbard. AI agents: edit via the MCP server at ${escapeHtml(origin)}/mcp">`,
+<meta name="description" content="${escapeHtml(doc.title)}, a shared ${escapeHtml(doc.type)} board on MovieBunch. AI agents: edit via the MCP server at ${escapeHtml(origin)}/mcp">`,
     body: `<main id="app">
   <h1 class="doc-title">${escapeHtml(doc.title)}</h1>
   <pre class="md">${escapeHtml(markdown)}</pre>
@@ -92,12 +93,12 @@ export function docPage({ doc, markdown, shareUrl, origin }) {
   <p>AI agents: read this board as text at <a href="${escapeHtml(shareUrl)}.md">${escapeHtml(shareUrl)}.md</a> and edit it through the MCP server at <code>${escapeHtml(origin)}/mcp</code>.</p>
   <p>Movie data and images from <a href="https://www.themoviedb.org/" rel="noopener">TMDB</a>. ${TMDB_NOTICE}</p>
 </div></footer>
-<script>window.__ASBARD__ = ${boot};</script>
+<script>window.__MOVIEBUNCH__ = ${boot};</script>
 <script type="module" src="/app.js"></script>`,
   });
 }
 
-export const LLMS_TXT = `# asbard
+export const LLMS_TXT = `# MovieBunch
 
 > Shared planning boards (movie nights, more coming) that people and their AI agents edit together.
 
@@ -140,7 +141,7 @@ code{background:var(--butter);border-radius:999px;padding:1px 8px;overflow-wrap:
 .wrap{max-width:1240px;margin:0 auto;padding-left:var(--gutter);padding-right:var(--gutter)}
 
 /* type */
-.wordmark{font-family:var(--serif);font-size:24px;letter-spacing:-.5px;text-decoration:none}
+.wordmark{font-family:var(--serif);font-size:24px;letter-spacing:-.5px;text-decoration:none;white-space:nowrap}
 .answer{font-family:var(--serif);font-weight:400;font-size:clamp(30px,5.2vw,56px);line-height:1.04;letter-spacing:-1px;margin:0 0 14px;max-width:18em;text-wrap:balance}
 .answer em{font-style:italic}
 .stamp{font-family:var(--sans);font-size:11px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase}
@@ -377,7 +378,9 @@ input:focus,select:focus{outline:2px solid var(--ink);outline-offset:0;border-co
   .gtile .gt{flex:1;min-width:0}
   .gtile .pill{align-self:center}
   .gresult{flex-direction:column}
-  .bar{margin-bottom:20px}
+  .bar{margin-bottom:20px;flex-wrap:nowrap}
+  .wordmark{font-size:21px;white-space:nowrap}
+  .live{font-size:0;gap:0}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 `;
