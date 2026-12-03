@@ -83,25 +83,43 @@ document.getElementById("create").addEventListener("submit", async (e) => {
 
 // Start a movie party. /start opens Swipe match (the only party path for now); /start/<preset> opens a specific
 // process (unlisted); /g, /g/<preset> and /gp redirect here. The list view (key = null) is kept for later.
-export function startPage(presets, key, origin) {
+// The page for a guided path (/start, /gp/<path>): start a new run of it. A named path is the user's own,
+// reusable link; each time someone starts it, that's a new run with its own secret link.
+export function startPage(presets, key, origin, { path = null } = {}) {
   const pick = key ? presets[key] : null;
+  const named = path && !path.built_in;
+  const pathUrl = path ? `${origin}/gp/${path.slug}` : null;
   const cards = Object.entries(presets)
     .map(([k, p]) => `<a class="start-card" href="/start/${k}"><span class="pname">${escapeHtml(p.name)}</span><span class="pblurb">${escapeHtml(p.blurb)}</span></a>`)
     .join("");
   const body = pick
     ? `<main class="start">
   <a class="wordmark" href="/">MovieBunch <span aria-hidden="true">&#x1F37F;</span></a>
-  <p class="start-kicker">Movie party</p>
-  <h1>${escapeHtml(pick.name)}</h1>
+  <p class="start-kicker">${named ? `A ${escapeHtml(pick.name)} movie party` : "Movie party"}</p>
+  <h1>${escapeHtml(named ? path.name : pick.name)}</h1>
   <p class="lede">${escapeHtml(pick.blurb)}</p>
   <ol class="rules">${pick.rules.split("\n").map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ol>
   <form id="start" class="start-form">
     <label>Your name<input name="name" required maxlength="60" autocomplete="given-name" placeholder="Dane" enterkeyhint="go"></label>
-    ${key === "swipe" ? `<label>Suggestions each<input name="per_person" type="number" inputmode="numeric" min="1" max="10" value="5"></label>` : ""}
-    <button class="pill primary big" type="submit">Open the lobby</button>
-    <p class="muted small">Next, you'll get one link to send to everyone at the party.</p>
+    <button class="pill primary big" type="submit">Start a party</button>
+    <p class="muted small">Each party gets its own private link to send to the people who are there.</p>
     <p class="err" hidden></p>
   </form>
+  ${
+    named
+      ? `<p class="path-link muted small">This path lives at <a href="${escapeHtml(pathUrl)}">${escapeHtml(pathUrl.replace(/^https?:\/\//, ""))}</a>. Open it any time to start a new party.</p>`
+      : path
+        ? `<details class="name-path">
+    <summary>Name your own guided path</summary>
+    <p class="muted small">Get a link with your name on it, like moviebunch.com/gp/danes-movie-nights. Each party started from it still gets its own private link.</p>
+    <form id="name-path" class="start-form">
+      <label>Path name<input name="pname" required maxlength="60" placeholder="Dane's movie nights" enterkeyhint="go"></label>
+      <button class="pill big" type="submit">Make my path</button>
+      <p class="err" hidden></p>
+    </form>
+  </details>`
+        : ""
+  }
 </main>
 <script>
 document.getElementById("start").addEventListener("submit", async (e) => {
@@ -111,11 +129,20 @@ document.getElementById("start").addEventListener("submit", async (e) => {
   const res = await fetch("/api/docs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
     type: "movie-night", title: "Movie party", name: f.get("name"),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    guided: { preset: ${JSON.stringify(key)}, per_person: Number(f.get("per_person") || 5) },
+    guided: ${path ? `{ path: ${JSON.stringify(path.slug)} }` : `{ preset: ${JSON.stringify(key)} }`},
   }) });
   const data = await res.json();
   if (!res.ok) { err.textContent = data.error; err.hidden = false; btn.disabled = false; return; }
   location.href = data.host_url;
+});
+document.getElementById("name-path")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const err = e.target.querySelector(".err"), btn = e.target.querySelector("button");
+  err.hidden = true; btn.disabled = true;
+  const res = await fetch("/api/paths", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: new FormData(e.target).get("pname") }) });
+  const data = await res.json();
+  if (!res.ok) { err.textContent = data.error; err.hidden = false; btn.disabled = false; return; }
+  location.href = data.url;
 });
 </script>`
     : `<main class="start">
@@ -126,7 +153,7 @@ document.getElementById("start").addEventListener("submit", async (e) => {
   <p class="muted">Rather just make a board? <a href="/">Plan a movie night</a>. Want your own rules? Make a board and tell your AI how your group picks.</p>
 </main>`;
   return shell({
-    title: pick ? `${pick.name} · Start a movie party · MovieBunch` : "Start a movie party · MovieBunch",
+    title: pick ? `${named ? path.name : pick.name} · Start a movie party · MovieBunch` : "Start a movie party · MovieBunch",
     head: `<meta name="description" content="${escapeHtml(pick ? pick.blurb : "Pick a movie with friends, one step at a time, on your phones.")}">`,
     body,
   });
@@ -423,6 +450,10 @@ input:focus,select:focus{outline:2px solid var(--ink);outline-offset:0;border-co
 .start-form{display:grid;gap:14px;max-width:420px;margin-top:24px}
 .start-form label{display:grid;gap:6px;font-size:13px;font-weight:600}
 .start-form input{font-size:18px;padding:14px 16px}
+.name-path{margin-top:40px;max-width:420px;border-top:1px solid var(--ink);padding-top:18px}
+.name-path summary{cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:center}
+.name-path .start-form{margin-top:8px}
+.path-link{margin-top:28px;max-width:420px}
 .start-form .err{color:var(--red-deep);margin:0}
 .cta-row{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;margin:0 0 32px}
 

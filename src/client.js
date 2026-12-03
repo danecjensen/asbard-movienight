@@ -6,11 +6,16 @@ export function clientMain() {
   // The board's own address, also when we're on its phone wizard (/g/<space>/<doc>/<step>).
   // `path` is the board's API address: /gp/<id> for a party, /<space>/<doc> for a regular board.
   // (Older party links are /g/<space>/<doc>/<step>; the /g is dropped.)
-  const path = (location.pathname.replace(/^\/g(?=\/)/, "").match(/^\/[A-Za-z0-9]+\/[A-Za-z0-9]+/) || [location.pathname.replace(/\/$/, "")])[0];
+  // A run of a guided path lives at /gp/<path>/<run>; its board's API address is /gp/<run>.
+  const runM = location.pathname.match(/^\/gp\/([a-z0-9-]{3,40})\/([A-Za-z0-9]{6,32})(?=\/|\.|$)/);
+  const path = runM
+    ? `/gp/${runM[2]}`
+    : (location.pathname.replace(/^\/g(?=\/)/, "").match(/^\/[A-Za-z0-9]+\/[A-Za-z0-9]+/) || [location.pathname.replace(/\/$/, "")])[0];
+  const runBase = runM ? `/gp/${runM[1]}/${runM[2]}` : path; // the run's page address
   const wizard = boot.mode === "wizard";
   const isParty = path.startsWith("/gp/");
-  const boardPage = isParty ? `${path}/board` : path; // where the full board lives
-  const wizardBase = isParty ? path : `/g${path}`; // where the phone wizard lives
+  const boardPage = isParty ? `${runBase}/board` : path; // where the full board lives
+  const wizardBase = isParty ? runBase : `/g${path}`; // where the phone wizard lives
   const tokenKey = "moviebunch:" + path;
   let token = new URLSearchParams(location.search).get("p");
   if (token) localStorage.setItem(tokenKey, token);

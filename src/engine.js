@@ -172,6 +172,7 @@ export function publicDoc(fullDoc, { actor = null } = {}) {
   return {
     type: doc.type,
     party: !!doc.party,
+    path: doc.path || (doc.party ? "swipe-match" : null),
     title: doc.title,
     timezone: doc.timezone,
     today: todayIn(doc.timezone),

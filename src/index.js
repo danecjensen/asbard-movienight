@@ -11,16 +11,25 @@ import { PRESETS } from "./process.js";
 export { DocObject };
 
 const DOC_PATH = /^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(\.md)?\/?$/;
-const WS_PATH = /^\/([A-Za-z0-9]{2,32})\/([A-Za-z0-9]{3,32})\/ws$/; // also /gp/<id>/ws
+const WS_PATH = /^\/([A-Za-z0-9]{2,32})\/([A-Za-z0-9]{3,32})\/ws$/; // also /gp/<run>/ws
 // Movie parties (guided picks):
 //   /start                  choose a process        /start/swipe, /start/egger, /start/slips   start one
 //   /g, /g/<process>        same pages (redirect to /start…)
 //   /g/<space>/<doc>        the party link          /g/<space>/<doc>/<step>   each wizard step
 const PICK_PATH = /^\/g\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(?:\/([a-z-]{2,20}))?\/?$/; // older party links; still served
-// Guided paths: a party is a board stored under "gp/<id>".
-//   /gp/<id>            the party link (phone wizard; the step comes from the board's state)
-//   /gp/<id>/<step>     each wizard step        /gp/<id>/board   the full board        /gp/<id>.md   text view
-const PARTY_PATH = /^\/gp\/([A-Za-z0-9]{4,32})(?:\/([a-z-]{2,20}))?(\.md)?\/?$/;
+// Guided paths are named workflows; each use of one is a run with a short secret id.
+//   /gp/<path>                 the path's page: start a new run      (swipe-match is built in; /start opens it)
+//   /gp/<path>/<run>           the party link for one run (phone wizard; the step comes from the board's state)
+//   /gp/<path>/<run>/<step>    each wizard step       /gp/<path>/<run>/board   the full board     /gp/<path>/<run>.md
+// A run is a board stored under "gp/<run>"; a path's definition under "path/<slug>".
+const RUN_PATH = /^\/gp\/([a-z0-9-]{3,40})\/([A-Za-z0-9]{6,32})(?:\/([a-z-]{2,20}))?(\.md)?\/?$/;
+const GP_PATH = /^\/gp\/([A-Za-z0-9-]{3,40})\/?$/;
+const SLUG = /^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$/;
+const BUILT_IN_PATHS = { "swipe-match": { slug: "swipe-match", name: "Swipe match", preset: "swipe", built_in: true } };
+const RESERVED = new Set(["start", "new", "api", "admin", "help", "about", "board", "settings"]);
+export function slugify(name) {
+  return String(name || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+}
 const START_PATH = /^\/(start|g|gp)(?:\/([a-z]{2,20}))?\/?$/;
 const API_DOC = /^\/api\/d\/([A-Za-z0-9]{2,32})\/([A-Za-z0-9]{3,32})(\/ops|\/search)?$/;
 
@@ -45,21 +54,31 @@ export default {
       if (s && request.method === "GET" && !(s[1] === "gp" && s[2])) {
         if (s[2] && !PRESETS[s[2]]) return html(notFoundPage(), 404);
         if (s[1] !== "start") return Response.redirect(`${url.origin}/start${s[2] ? `/${s[2]}` : ""}`, 302);
-        // For now every party is a Swipe match: /start opens it directly. (/start/egger and /start/slips still work, unlisted.)
-        return html(startPage(PRESETS, s[2] || "swipe", url.origin));
+        // /start is the built-in Swipe match path. (/start/egger and /start/slips still work, unlisted.)
+        if (!s[2]) return html(startPage(PRESETS, "swipe", url.origin, { path: BUILT_IN_PATHS["swipe-match"] }));
+        return html(startPage(PRESETS, s[2], url.origin));
       }
 
       if (path === "/api/docs" && request.method === "POST") {
         const body = await request.json();
         const api = makeApi(env);
+        // A run of a guided path: { guided: { path: "<slug>" } } (or the older { guided: { preset } }).
+        let pathDef = null;
+        if (body.guided) {
+          pathDef = await lookupPath(env, body.guided.path || "swipe-match");
+          if (!pathDef) return json({ error: `There's no guided path called "${body.guided.path}".` }, 404);
+          body.guided.preset = pathDef.preset;
+        }
         const out = await api.create({
           type: body.type,
-          title: body.title,
+          title: body.title || pathDef?.name,
           creatorName: body.name,
           timezone: body.timezone,
-          party: !!body.guided?.preset,
+          party: !!pathDef,
+          path: pathDef?.slug,
         });
-        const share = out.ref.space === "gp" ? `${url.origin}/gp/${out.ref.doc}/board` : `${url.origin}/${out.ref.space}/${out.ref.doc}`;
+        const runBase = pathDef ? `${url.origin}/gp/${pathDef.slug}/${out.ref.doc}` : null;
+        const share = runBase ? `${runBase}/board` : `${url.origin}/${out.ref.space}/${out.ref.doc}`;
         const result = { share_url: share, personal_url: `${share}?p=${out.creatorToken}` };
         // A movie party: open a guided pick's lobby right away and send the host to the phone wizard.
         if (body.guided?.preset) {
@@ -67,11 +86,22 @@ export default {
           const params = { preset: body.guided.preset, lobby: true };
           const started = await api.apply(out.ref, { ops: [{ op: "start_guided_pick", params }], token: out.creatorToken, via: "web" });
           if (started.error) return json({ error: started.error }, started.status || 400);
-          const party = `${url.origin}/gp/${out.ref.doc}`;
-          result.party_url = party;
-          result.host_url = `${party}?p=${out.creatorToken}`;
+          result.party_url = runBase;
+          result.host_url = `${runBase}?p=${out.creatorToken}`;
         }
         return json(result);
+      }
+
+      if (path === "/api/paths" && request.method === "POST") {
+        const body = await request.json();
+        const name = String(body.name || "").trim().slice(0, 60);
+        const slug = slugify(body.slug || name);
+        if (!name) return json({ error: "Give your guided path a name." }, 400);
+        if (!SLUG.test(slug)) return json({ error: "Use at least 3 letters or numbers in the name." }, 400);
+        if (BUILT_IN_PATHS[slug] || RESERVED.has(slug)) return json({ error: "That name is taken. Try another." }, 409);
+        const def = { slug, name, preset: "swipe", created_at: new Date().toISOString(), created_by: String(body.creator || "").slice(0, 60) || null };
+        await docStub(env, `path/${slug}`).claimPath(def);
+        return json({ slug, name, url: `${url.origin}/gp/${slug}` });
       }
 
       let m = path.match(API_DOC);
@@ -98,17 +128,29 @@ export default {
       m = path.match(WS_PATH);
       if (m) return docStub(env, `${m[1]}/${m[2]}`).fetch(request);
 
-      m = path.match(PARTY_PATH);
+      m = path.match(RUN_PATH);
       if (m && request.method === "GET") {
-        const ref = { space: "gp", doc: m[1], key: `gp/${m[1]}` };
-        const stub = docStub(env, ref.key);
+        const [, slug, run, step, isMd] = m;
+        const stub = docStub(env, `gp/${run}`);
         if (!(await stub.exists())) return html(notFoundPage(), 404);
-        const party = `${url.origin}/gp/${ref.doc}`;
         const token = url.searchParams.get("p");
-        const md = await stub.markdown(party, token);
-        if (m[3]) return new Response(md, { headers: { "content-type": "text/markdown; charset=utf-8" } });
         const doc = await stub.read(token);
-        return html(docPage({ doc, markdown: md, shareUrl: `${party}/board`, origin: url.origin, mode: m[2] === "board" ? "board" : "wizard" }));
+        if ((doc.path || "swipe-match") !== slug) return html(notFoundPage(), 404); // a run only answers at its own path
+        const runBase = `${url.origin}/gp/${slug}/${run}`;
+        const md = await stub.markdown(runBase, token);
+        if (isMd) return new Response(md, { headers: { "content-type": "text/markdown; charset=utf-8" } });
+        return html(docPage({ doc, markdown: md, shareUrl: `${runBase}/board`, origin: url.origin, mode: step === "board" ? "board" : "wizard" }));
+      }
+
+      m = path.match(GP_PATH);
+      if (m && request.method === "GET") {
+        const def = await lookupPath(env, m[1]);
+        if (def) return html(startPage(PRESETS, def.preset, url.origin, { path: def }));
+        // Party links from v0.7 were /gp/<run>: send them to the run's address under the built-in path.
+        if (/^[A-Za-z0-9]{6,32}$/.test(m[1]) && (await docStub(env, `gp/${m[1]}`).exists())) {
+          return Response.redirect(`${url.origin}/gp/swipe-match/${m[1]}${url.search}`, 301);
+        }
+        return html(notFoundPage(), 404);
       }
 
       m = path.match(PICK_PATH);
@@ -145,6 +187,12 @@ export default {
   },
 };
 
+async function lookupPath(env, slug) {
+  if (BUILT_IN_PATHS[slug]) return BUILT_IN_PATHS[slug];
+  if (!SLUG.test(slug)) return null;
+  return docStub(env, `path/${slug}`).readPath();
+}
+
 function docStub(env, key) {
   return env.DOCS.get(env.DOCS.idFromName(key));
 }
@@ -176,14 +224,15 @@ export function makeApi(env) {
       if (!query.trim()) return [];
       return provider.search(query.trim(), env, options);
     },
-    async create({ type, title, creatorName, timezone, party = false }) {
+    async create({ type, title, creatorName, timezone, party = false, path = null }) {
       if (!getType(type)) throw new UserError(`Unknown type "${type}". Types: ${Object.keys(TYPES).join(", ")}.`);
       if (!creatorName || !String(creatorName).trim()) throw new UserError("Your name is required.");
       // Parties get one short, unguessable id (/gp/<id>); regular boards get /<space>/<doc>.
-      const ref = party ? { space: "gp", doc: randomId(6) } : { space: randomId(6), doc: randomId(10) };
+      const ref = party ? { space: "gp", doc: randomId(8) } : { space: randomId(6), doc: randomId(10) };
       ref.key = `${ref.space}/${ref.doc}`;
       const out = await docStub(env, ref.key).create({
         party,
+        path,
         type,
         title: title ? String(title).slice(0, 120) : undefined,
         timezone: validTimezone(timezone) ? timezone : "America/Chicago",

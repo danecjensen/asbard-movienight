@@ -18,12 +18,25 @@ export class DocObject extends DurableObject {
     });
   }
 
-  async create({ type, title, timezone, creatorName, party = false }) {
+  async create({ type, title, timezone, creatorName, party = false, path = null }) {
     if (this.state) throw new UserError("Document already exists.", 409);
     const { doc, secrets, creatorToken } = createDoc({ type, title, timezone, creatorName, party });
+    if (path) doc.path = path; // the guided path this run belongs to
     this.state = { doc, secrets };
     await this.save();
     return { creatorToken };
+  }
+
+  // Guided paths (named workflows) live in this namespace too, under the key "path/<slug>".
+  async claimPath(def) {
+    const existing = await this.ctx.storage.get("path");
+    if (existing) throw new UserError("That name is taken. Try another.", 409);
+    await this.ctx.storage.put("path", def);
+    return def;
+  }
+
+  async readPath() {
+    return (await this.ctx.storage.get("path")) || null;
   }
 
   exists() {

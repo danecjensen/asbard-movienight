@@ -242,13 +242,14 @@ test("www redirects to the bare domain, keeping the path and personal token", as
   assert.equal(res.headers.get("location"), "https://moviebunch.com/AbC123/xYz7890?p=tok");
 });
 
-test("guided paths: /start is Swipe match, parties live at /gp/<id>, every step has a URL", async () => {
+test("guided paths: /start is Swipe match, runs live at /gp/<path>/<run>, every step has a URL", async () => {
   const env = fakeEnv();
   const start = await (await worker.fetch(new Request("https://moviebunch.com/start"), env, {})).text();
   assert.match(start, /<h1>Swipe match<\/h1>/, "/start opens Swipe match directly");
   assert.doesNotMatch(start, /The Egger|Written slips/, "other processes aren't referenced");
   assert.equal((await worker.fetch(new Request("https://moviebunch.com/start/egger"), env, {})).status, 200, "still reachable, just unlisted");
   assert.equal((await worker.fetch(new Request("https://moviebunch.com/start/bowling"), env, {})).status, 404);
+  assert.match(await (await worker.fetch(new Request("https://moviebunch.com/gp/swipe-match"), env, {})).text(), /<h1>Swipe match<\/h1>/, "the built-in path has its own page");
   for (const [from, to] of [["/gp", "/start"], ["/g", "/start"], ["/g/slips", "/start/slips"]]) {
     const r = await worker.fetch(new Request("https://moviebunch.com" + from), env, {});
     assert.equal(r.headers.get("location"), "https://moviebunch.com" + to, from);
@@ -264,7 +265,7 @@ test("guided paths: /start is Swipe match, parties live at /gp/<id>, every step 
       {},
     )
   ).json();
-  assert.match(made.party_url, /^https:\/\/moviebunch\.com\/gp\/[A-Za-z0-9]{6}$/);
+  assert.match(made.party_url, /^https:\/\/moviebunch\.com\/gp\/swipe-match\/[A-Za-z0-9]{8}$/);
   assert.equal(made.host_url, `${made.party_url}?p=${new URL(made.host_url).searchParams.get("p")}`);
   assert.equal(made.share_url, `${made.party_url}/board`);
 
@@ -287,10 +288,13 @@ test("guided paths: /start is Swipe match, parties live at /gp/<id>, every step 
   assert.match(boardPage, /"mode":"board"/);
   const md = await (await worker.fetch(new Request(made.party_url + ".md"), env, {})).text();
   assert.match(md, /## Guided pick: Swipe match/);
-  assert.equal((await worker.fetch(new Request("https://moviebunch.com/gp/zzzzzz"), env, {})).status, 404);
+  assert.equal((await worker.fetch(new Request("https://moviebunch.com/gp/swipe-match/zzzzzzzz"), env, {})).status, 404);
+  const id = new URL(made.party_url).pathname.split("/")[3];
+  assert.equal((await worker.fetch(new Request(`https://moviebunch.com/gp/someone-else/${id}`), env, {})).status, 404, "a run only answers at its own path");
+  const old = await worker.fetch(new Request(`https://moviebunch.com/gp/${id}?p=x`), env, {});
+  assert.equal(old.headers.get("location"), `${made.party_url}?p=x`, "v0.7 party links redirect");
 
   // A friend opens the party link, joins with their name, and is a player in the lobby.
-  const id = new URL(made.party_url).pathname.split("/")[2];
   const joined = await (await worker.fetch(new Request(`https://moviebunch.com/api/d/gp/${id}/ops`, { method: "POST", body: JSON.stringify({ ops: [{ op: "join", params: { name: "Priya" } }] }) }), env, {})).json();
   assert.equal(joined.document.fields.process.you.taking_part, true);
   assert.equal(joined.document.fields.process.attendees.length, 2);
@@ -304,4 +308,30 @@ test("older /g/<space>/<doc> party links keep working", async () => {
   const page = await (await worker.fetch(new Request(legacy + "/lobby"), env, {})).text();
   assert.match(page, /"mode":"wizard"/);
   assert.equal(parseDocUrl(legacy + "/swipe").key, new URL(created.share_link).pathname.slice(1));
+});
+
+test("named guided paths: anyone can name one; each use is its own secret run", async () => {
+  const env = fakeEnv();
+  const post = (u, body) => worker.fetch(new Request("https://moviebunch.com" + u, { method: "POST", body: JSON.stringify(body) }), env, {});
+  const made = await (await post("/api/paths", { name: "Dane's guided path" })).json();
+  assert.equal(made.slug, "danes-guided-path");
+  assert.equal(made.url, "https://moviebunch.com/gp/danes-guided-path");
+  assert.equal((await post("/api/paths", { name: "Dane's Guided Path!" })).status, 409, "names are first come, first served");
+  assert.equal((await post("/api/paths", { name: "Swipe match" })).status, 409, "built-in names are taken");
+  assert.equal((await post("/api/paths", { name: "!" })).status, 400);
+  const page = await (await worker.fetch(new Request(made.url), env, {})).text();
+  assert.match(page, /Dane&#39;s guided path|Dane's guided path/);
+  assert.equal((await worker.fetch(new Request("https://moviebunch.com/gp/nobody-made-this"), env, {})).status, 404);
+
+  const runs = [];
+  for (const name of ["Dane", "Ana"]) {
+    runs.push(await (await post("/api/docs", { type: "movie-night", name, guided: { path: "danes-guided-path" } })).json());
+  }
+  for (const r of runs) assert.match(r.party_url, /^https:\/\/moviebunch\.com\/gp\/danes-guided-path\/[A-Za-z0-9]{8}$/);
+  assert.notEqual(runs[0].party_url, runs[1].party_url, "two runs of one path are separate parties");
+  const one = await tool(worker, env, "get_document", { url: runs[0].host_url });
+  assert.equal(one.document.path, "danes-guided-path");
+  assert.equal(one.document.fields.process.preset, "swipe");
+  assert.equal(one.url, runs[0].party_url);
+  assert.equal((await post("/api/docs", { type: "movie-night", name: "X", guided: { path: "nope-nope" } })).status, 404);
 });

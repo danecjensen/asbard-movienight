@@ -160,14 +160,14 @@ export async function callTool(name, args, api, origin) {
         const ref = parseDocUrl(args.url);
         const doc = await api.read(ref);
         return toolResult({
-          url: shareUrl(origin, ref),
+          url: shareUrl(origin, ref, doc),
           ...(doc.fields.process
-            ? { party_link: ref.space === "gp" ? `${origin}/gp/${ref.doc}` : `${origin}/g/${ref.space}/${ref.doc}`, party_link_note: "Step-by-step phone view of the guided pick. Share it with everyone playing; each person joins with their name." }
+            ? { party_link: ref.space === "gp" ? shareUrl(origin, ref, doc) : `${origin}/g/${ref.space}/${ref.doc}`, party_link_note: "Step-by-step phone view of the guided pick. Share it with everyone playing; each person joins with their name." }
             : {}),
           document: doc,
           operations: api.operations(doc.type),
           lookups: api.providers(doc.type),
-          markdown: await api.markdown(ref, shareUrl(origin, ref)),
+          markdown: await api.markdown(ref, shareUrl(origin, ref, doc)),
           note: doc.you
             ? `You are acting as ${doc.you.name}.`
             : "This link has no personal token, so edits need a `join` op with the user's name first (it returns their personal link).",
@@ -193,7 +193,7 @@ export async function callTool(name, args, api, origin) {
           document: out.document,
         };
         if (out.joined) {
-          result.personal_link = `${shareUrl(origin, ref)}?p=${out.joined.token}`;
+          result.personal_link = `${shareUrl(origin, ref, out.document)}?p=${out.joined.token}`;
           result.tell_the_user = `You joined as ${out.joined.name}. Use this personal link from now on: ${result.personal_link}`;
         }
         if (out.still_loading) result.note = `${out.still_loading} item(s) are still loading details; they will fill in on their own.`;
@@ -215,7 +215,7 @@ export async function callTool(name, args, api, origin) {
         return toolResult({
           share_link: url,
           personal_link: `${url}?p=${out.creatorToken}`,
-          party_start_link: `${origin}/start`,
+          party_start_link: `${origin}/gp/swipe-match`,
           tell_the_user: `Created! Share ${url} with friends (each joins with their own name). Your personal link: ${url}?p=${out.creatorToken}`,
         });
       }
@@ -241,8 +241,11 @@ export function parseDocUrl(input) {
   } catch {
     throw new Error(`Not a valid MovieBunch link: ${input}`);
   }
-  // Party links: /gp/<id>, /gp/<id>/<step>, /gp/<id>/board, /gp/<id>.md
-  const gp = u.pathname.match(/^\/gp\/([A-Za-z0-9]{4,32})(?:\/[a-z-]{2,20})?(?:\.md)?\/?$/);
+  // Run links: /gp/<path>/<run>, /gp/<path>/<run>/<step>, …/board, …/<run>.md
+  const run = u.pathname.match(/^\/gp\/([a-z0-9-]{3,40})\/([A-Za-z0-9]{6,32})(?:\/[a-z-]{2,20})?(?:\.md)?\/?$/);
+  if (run) return { space: "gp", slug: run[1], doc: run[2], key: `gp/${run[2]}`, token: u.searchParams.get("p") || null };
+  // v0.7 party links: /gp/<run>
+  const gp = u.pathname.match(/^\/gp\/([A-Za-z0-9]{6,32})(?:\/[a-z-]{2,20})?(?:\.md)?\/?$/);
   if (gp) return { space: "gp", doc: gp[1], key: `gp/${gp[1]}`, token: u.searchParams.get("p") || null };
   // Board links (/space/doc, .md) and older party links (/g/space/doc[/step]) work too.
   const m = u.pathname.match(/^\/(?:g\/)?([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(?:\.md|\/[a-z-]{2,20})?\/?$/);
@@ -250,8 +253,9 @@ export function parseDocUrl(input) {
   return { space: m[1], doc: m[2], key: `${m[1]}/${m[2]}`, token: u.searchParams.get("p") || null };
 }
 
-function shareUrl(origin, ref) {
-  return ref.space === "gp" ? `${origin}/gp/${ref.doc}` : `${origin}/${ref.space}/${ref.doc}`;
+function shareUrl(origin, ref, doc) {
+  if (ref.space === "gp") return `${origin}/gp/${doc?.path || ref.slug || "swipe-match"}/${ref.doc}`;
+  return `${origin}/${ref.space}/${ref.doc}`;
 }
 
 function toolResult(data, isError = false) {
