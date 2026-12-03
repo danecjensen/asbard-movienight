@@ -133,7 +133,7 @@ export function describeStages(stages) {
         case "nominate":
           return `${s.anonymous ? "Anonymously, everyone" : "Everyone"} suggests ${s.per_person === 1 ? "one movie" : `${s.exact ? "" : "up to "}${s.per_person} movies`}.`;
         case "swipe":
-          return `Everyone swipes right or left on ${s.skip_own ? "everyone else's" : "every"} suggestion. Movies everyone swiped right on are matches.`;
+          return `Everyone swipes right or left on ${s.skip_own ? "everyone else's" : "every"} suggestion. Movies everyone says yes to (your own count as yes) are matches.`;
         case "eliminate":
           return "Take turns cutting the movie you least want to watch until one is left.";
         case "veto":
@@ -333,7 +333,7 @@ const HANDLERS = {
         p.candidates = matches;
         note(p, matches.length === 1 ? "It's a match: {movies}." : "Matches: {movies}.", matches);
         if (matches.length === 1) {
-          finish(doc, matches[0], "everyone swiped right", now);
+          finish(doc, matches[0], "everyone said yes", now);
           return "done";
         }
         return "next";

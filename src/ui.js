@@ -267,6 +267,13 @@ input:focus,select:focus{outline:2px solid var(--ink);outline-offset:0;border-co
 /* board of folders */
 .tabs{display:none}
 .board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.85fr) minmax(0,1fr);gap:56px 32px;align-items:start;padding-top:56px;padding-bottom:72px}
+.board.party{grid-template-columns:minmax(0,760px)!important;justify-content:center}
+.wz-invite{border:1px solid var(--ink);border-radius:14px;background:#fff;padding:12px 14px;margin-bottom:22px}
+.wz-invite p{margin:0 0 8px}
+.wz-invite-row{display:flex;gap:8px;align-items:center}
+.wz-invite-row input{flex:1;min-width:0;font-family:"JetBrains Mono",monospace;font-size:13px;padding:10px 12px}
+.wz-people li .mono{margin-left:auto}
+.wz-p.center{text-align:center}
 .stack{display:grid;gap:56px;min-width:0}
 .folder{position:relative;border:1px solid var(--ink);background:var(--f) var(--grain);padding:16px;min-width:0;scroll-margin-top:80px}
 .folder>.tab{position:absolute;left:-1px;bottom:100%;display:flex;align-items:center;gap:10px;height:32px;padding:0 16px;

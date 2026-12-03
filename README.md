@@ -32,10 +32,14 @@ Built on the Craft design system. One sentence at the top states the answer ("*H
 
 ## Movie parties
 
-At a party, open **moviebunch.com/start** to play **Swipe match**: everyone suggests a few movies on their phone, then
-swipes right or left on everyone else's. A movie everyone likes is a match. The host sends one party link
-(`moviebunch.com/gp/<id>`); each person follows along one task per screen, each step at its own URL
-(`/gp/<id>/suggest`, `/gp/<id>/swipe`, …), and everyone moves on together. The full board is at `/gp/<id>/board`.
+At a party, open **moviebunch.com/start** to play **Swipe match**: everyone adds 2 movies to the pot on their phone,
+then swipes yes or no on everyone else's (your own 2 count as a yes). A movie everyone said yes to is a match.
+
+A **guided path** is a named workflow. Swipe match is built in at `moviebunch.com/gp/swipe-match`, and anyone can name
+their own, like `moviebunch.com/gp/danes-movie-nights`. Each time someone starts a path, that's a **run**: its own party
+with a short secret id, `moviebunch.com/gp/<path>/<run>`. Many people can use one path; only people with a run's link can
+get into that run. Each step has its own URL (`/gp/<path>/<run>/suggest`, `…/swipe`, …), and everyone moves on together.
+A run's board, at `…/<run>/board`, shows only the movies in the pot and then the pick.
 
 ## Guided picks (optional)
 

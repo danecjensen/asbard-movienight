@@ -33,73 +33,100 @@ const phone = async () => {
 const log = (...a) => console.log(...a);
 const step = (pg) => new URL(pg.url()).pathname.split("/").pop();
 
-// Host: /start/swipe → name → lobby
+async function suggest(pg, q) {
+  const before = await pg.$$eval(".wz-list .wz-row", (r) => r.length).catch(() => 0);
+  await pg.fill("#q", q);
+  await pg.waitForSelector("#results .result");
+  await pg.click("#results .result");
+  await pg.waitForFunction((n) => document.querySelectorAll(".wz-list .wz-row").length > n || document.querySelector('.wz[data-step="lobby"]'), before);
+}
+// SHOTS=1 saves phone screenshots of each step to dist/preview/party-*.png
+const { mkdirSync } = await import("node:fs");
+const shot = async (pg, name) => { if (!process.env.SHOTS) return; mkdirSync(join(root, "dist/preview"), { recursive: true }); await pg.screenshot({ path: join(root, `dist/preview/party-${name}.png`), fullPage: true }); };
+const fail = (why) => { console.error("PARTY CHECK FAILED: " + why); process.exit(1); };
+
+// Host: /start → name → straight to adding 2 movies, with the party link on hand
 const host = await phone();
 await host.goto("http://localhost:8788/start");
+if (await host.$('input[name="per_person"]')) fail("the host still gets a how-many option");
 await host.fill('input[name="name"]', "Dane");
-await host.fill('input[name="per_person"]', "2");
-await Promise.all([host.waitForURL(/\/gp\/\w+\/lobby\?p=/), host.click('button[type="submit"]')]);
+await Promise.all([host.waitForURL(/\/gp\/swipe-match\/\w+\/suggest\?p=/), host.click('#start button[type="submit"]')]);
 log("host after start:", step(host), "|", await host.textContent(".wz-h"));
-const partyLink = await host.inputValue(".wz-share input");
+const partyLink = await host.inputValue(".wz-invite input");
 log("party link:", partyLink.replace(/^http:\/\/localhost:8788/, ""));
-if (!/^http:\/\/localhost:8788\/gp\/[A-Za-z0-9]{6}$/.test(partyLink)) { console.error("PARTY CHECK FAILED: party link isn't /gp/<id>"); process.exit(1); }
+if (!/^http:\/\/localhost:8788\/gp\/swipe-match\/[A-Za-z0-9]{8}$/.test(partyLink)) fail("party link isn't /gp/swipe-match/<run>");
+globalThis.fetch = tmdbFetch;
+await suggest(host, "heat");
+await shot(host, "1-suggest");
+log("host after 1:", await host.textContent(".wz-h"));
+await suggest(host, "inception");
+await host.waitForSelector('.wz[data-step="lobby"]');
+log("host after 2:", step(host), "|", await host.textContent(".wz-h"));
 
-// Friend opens the party link, joins
+// Friend opens the party link, joins, adds 2
 const friend = await phone();
 await friend.goto(partyLink);
 log("friend lands on:", step(friend), "|", await friend.textContent(".wz-h"));
 await friend.fill("#wzname", "Priya");
 await friend.click('button[form="wzjoin"]');
-await friend.waitForSelector('.wz[data-step="lobby"]');
-log("friend after join:", new URL(friend.url()).pathname, "| token in URL:", /\?p=/.test(friend.url()));
-
-// Host sees Priya, starts
-await host.reload(); await host.waitForSelector(".wz-people");
-log("host lobby people:", (await host.$$eval(".wz-people li", (l) => l.map((x) => x.textContent.trim()))).join(" / "));
-await host.click("[data-wz-begin]");
-await host.waitForSelector('.wz[data-step="suggest"]');
-log("host:", step(host), "|", await host.textContent(".wz-steplabel"));
-
-async function suggest(pg, q) {
-  await pg.fill("#q", q);
-  await pg.waitForSelector("#results .result");
-  await pg.click("#results .result");
-  await pg.waitForSelector(".wz-list .wz-row");
-}
-globalThis.fetch = tmdbFetch;
-await suggest(host, "heat");
-await host.click("[data-finish-nom]");
-await host.waitForSelector('.wz[data-step="wait"]');
-log("host after suggesting:", step(host), "|", await host.textContent(".wz-p"));
-
-await friend.reload(); await friend.waitForSelector('.wz[data-step="suggest"]');
+await friend.waitForSelector('.wz[data-step="suggest"]');
+await shot(friend, "2-friend-suggest");
+log("friend after join:", step(friend), "| token in URL:", /\?p=/.test(friend.url()), "| invite strip:", !!(await friend.$(".wz-invite")));
 await suggest(friend, "matrix");
 await suggest(friend, "prestige");
-await friend.waitForSelector('.wz[data-step="swipe"]');
-log("friend auto-advanced at 2 of 2 to:", step(friend));
+await friend.waitForSelector('.wz[data-step="lobby"]');
+log("friend after 2:", step(friend), "|", await friend.textContent(".wz-note"));
 
-// Swipe: Priya likes Heat via drag; Dane likes The Matrix (button), passes on The Prestige (arrow key)
+// Host sees both people with their movies in, starts the swiping
+await host.reload(); await host.waitForSelector(".wz-people");
+await shot(host, "3-lobby");
+log("host lobby:", (await host.$$eval(".wz-people li", (l) => l.map((x) => x.textContent.replace(/\s+/g, " ").trim()))).join(" / "));
+await host.click("[data-wz-begin]");
+await host.waitForSelector('.wz[data-step="swipe"]');
+await shot(host, "4-swipe");
+log("host:", step(host), "|", await host.textContent(".wz-steplabel"), "|", (await host.textContent(".wz-main .wz-p.small"))?.trim());
+
+// Swipes: Priya passes on both (drag left, then arrow); Dane likes The Matrix, passes on The Prestige → one match
+await friend.reload(); await friend.waitForSelector('.wz[data-step="swipe"]');
 const card = await friend.$("#swipecard");
 const box = await card.boundingBox();
 await friend.mouse.move(box.x + box.width / 2, box.y + 100);
 await friend.mouse.down();
-await friend.mouse.move(box.x + box.width / 2 + 180, box.y + 110, { steps: 8 });
+await friend.mouse.move(box.x + box.width / 2 - 180, box.y + 110, { steps: 8 });
 await friend.mouse.up();
+await friend.waitForTimeout(400);
+await friend.keyboard.press("ArrowLeft");
 await friend.waitForSelector('.wz[data-step="wait"]');
-log("friend after drag-right:", step(friend));
+log("friend after swiping:", step(friend));
 
 await host.reload(); await host.waitForSelector('.wz[data-step="swipe"]');
 const first = await host.textContent("#swipecard .t");
 if (first === "The Matrix") { await host.click('[data-swipe="yes"]'); await host.waitForTimeout(400); await host.keyboard.press("ArrowLeft"); }
 else { await host.keyboard.press("ArrowLeft"); await host.waitForTimeout(400); await host.click('[data-swipe="yes"]'); }
 await host.waitForSelector('.wz[data-step="result"]', { timeout: 5000 });
-log("host:", step(host), "|", (await host.textContent(".wz-result h1")).trim(), "|", (await host.textContent(".wz-result .wz-p")).trim());
+const won = (await host.textContent(".wz-result h1")).trim();
+log("host:", step(host), "|", won, "|", (await host.textContent(".wz-result .wz-p")).trim());
+if (won !== "The Matrix") fail("expected the one match to win");
 await friend.reload(); await friend.waitForSelector('.wz[data-step="result"]');
-log("friend:", step(friend), "|", (await friend.textContent(".wz-result h1")).trim());
-await Promise.all([friend.waitForURL(/\/gp\/\w+\/board\?p=/), friend.click('.wz-actions a[href*="/board"]')]);
+await Promise.all([friend.waitForURL(/\/gp\/swipe-match\/\w+\/board\?p=/), friend.click('.wz-actions a[href*="/board"]')]);
 await friend.waitForSelector(".answer");
-log("friend's board:", new URL(friend.url()).pathname, "|", (await friend.textContent(".answer")).trim());
-await browser.close(); server.close();
+const folders = await friend.$$eval(".folder", (f) => f.map((x) => x.id));
+const voteButtons = await friend.$$("[data-vote], [data-pickmovie]");
+await shot(friend, "5-board");
+log("friend's board:", new URL(friend.url()).pathname, "|", (await friend.textContent(".answer")).trim(), "| folders:", folders.join(","), "| vote buttons:", voteButtons.length);
+if (folders.join() !== "what" || voteButtons.length) fail("a party board shows only the What folder, with no voting");
 
-if (step(host) !== "result" || !/\/board$/.test(new URL(friend.url()).pathname)) { console.error("PARTY CHECK FAILED"); process.exit(1); }
+// A named path: anyone can name one, and each start is a new private run under it
+const third = await phone();
+await third.goto("http://localhost:8788/start");
+await third.click(".name-path summary");
+await third.fill('input[name="pname"]', "Dane's movie nights");
+await Promise.all([third.waitForURL(/\/gp\/danes-movie-nights$/), third.click('#name-path button[type="submit"]')]);
+await shot(third, "6-named-path");
+log("named path page:", new URL(third.url()).pathname, "|", await third.textContent("h1"));
+await third.fill('#start input[name="name"]', "Ana");
+await Promise.all([third.waitForURL(/\/gp\/danes-movie-nights\/\w+\/suggest\?p=/), third.click('#start button[type="submit"]')]);
+log("run of the named path:", new URL(third.url()).pathname);
+
+await browser.close(); server.close();
 console.log("PARTY CHECK PASSED");

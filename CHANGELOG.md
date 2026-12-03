@@ -4,6 +4,14 @@ Each version that has been live has two git tags:
 `vX.Y.Z` on `main` (the source) and `deploy-vX.Y.Z` on `deploy` (the exact bundle that ran on Cloudflare).
 See [DEPLOYING.md](DEPLOYING.md) for how to deploy or roll back.
 
+## v0.8.0 (2026-12-03)
+Named guided paths, secret runs, and a party that's only about the movie.
+- Guided paths are named workflows. Swipe match is built in at `/gp/swipe-match` (`/start` still opens it); anyone can name their own, like `/gp/danes-movie-nights`.
+- Each start is a run with its own 8-character secret id: `/gp/<path>/<run>`, steps `…/<run>/<step>`, board `…/<run>/board`. A run only answers at its own path. v0.7 links (`/gp/<id>`) redirect.
+- Swipe match: everyone adds exactly 2 movies to the pot; the host no longer picks a number. People add their 2 as soon as they join, while the lobby is open.
+- Movies in the pot aren't votes. The party board shows only the What folder (the pot, then the pick): no nights, notes, activity, Vote or "Pick for the night".
+- Parties no longer record a date. "Everyone said yes" replaces "everyone swiped right", since your own movies count as a yes.
+
 ## v0.7.0 (2026-12-03)
 Guided paths at `/gp/<id>`, focused on Swipe match.
 - Each party gets one short, unguessable id: party link `/gp/<id>`, steps `/gp/<id>/<step>`, full board `/gp/<id>/board`, text view `/gp/<id>.md`.
