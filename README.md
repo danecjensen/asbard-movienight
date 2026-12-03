@@ -1,1 +1,1 @@
-Deploy bundle of main@9f67d22 (v0.4.0), built by scripts/bundle.mjs. Not edited by hand.
+Deploy bundle of main@e638639 (v0.5.0, MovieBunch), built by scripts/bundle.mjs. Not edited by hand.
