@@ -23,6 +23,7 @@ Every version has run on the same Worker (**asbard**). Up to v0.4.0 the app was 
 
 | Version | Source (main) | Bundle (deploy) |
 | --- | --- | --- |
+| v0.8.0 | `eabf7f7` | `730983d` |
 | v0.7.0 | `aba2890` | `b60b8d4` |
 | v0.6.0 | `e23052d` | `81062d3` |
 | v0.5.1 | `14eebed` | `23de9e7` |
