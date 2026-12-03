@@ -4,6 +4,15 @@ Each version that has been live has two git tags:
 `vX.Y.Z` on `main` (the source) and `deploy-vX.Y.Z` on `deploy` (the exact bundle that ran on Cloudflare).
 See [DEPLOYING.md](DEPLOYING.md) for how to deploy or roll back.
 
+## v0.6.0 (2026-12-03)
+Movie parties: guided picks as phone-first, step-by-step workflows with their own URLs.
+- Start pages: `/start` lists the processes; `/start/swipe`, `/start/egger`, `/start/slips` open one (`/g` and `/g/<process>` redirect there).
+- Lobby: the host gets one party link (`/g/<board>`) to share; friends tap it, add their name, and they're in. The host starts when everyone's here. Latecomers can watch.
+- Wizard: one task per screen at its own URL (`/g/<board>/join`, `lobby`, `suggest`, `swipe`, `cut`, `veto`, `vote`, `tiebreak`, `wait`, `result`). Reloading or reopening the link lands on your current step; phones move on together.
+- Mobile-first: big tap targets, the main button pinned at the bottom, swipe by dragging, buttons or arrow keys, share via the phone's share sheet.
+- The board's guided-pick panel shows the lobby and links to the phone view; agents get the party link and can open a lobby (`lobby: true`, `begin_guided_pick`).
+- `scripts/party-check.mjs` plays a full two-phone party through the real UI.
+
 ## v0.5.1 (2026-12-03)
 - Old system lines in board histories (from v0.1–v0.3) are no longer sent to browsers or agents.
 - Config and docs reflect that moviebunch.com runs on the original Worker, so every existing board is kept.

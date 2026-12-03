@@ -3,11 +3,14 @@
 
 export function clientMain() {
   const boot = window.__MOVIEBUNCH__;
-  const path = location.pathname.replace(/\/$/, "");
+  // The board's own address, also when we're on its phone wizard (/g/<space>/<doc>/<step>).
+  // On the wizard the URL is /g/<space>/<doc>/<step>; the board itself is /<space>/<doc>.
+  const path = (location.pathname.replace(/^\/g(?=\/)/, "").match(/^\/[A-Za-z0-9]+\/[A-Za-z0-9]+/) || [location.pathname.replace(/\/$/, "")])[0];
+  const wizard = boot.mode === "wizard";
   const tokenKey = "moviebunch:" + path;
   let token = new URLSearchParams(location.search).get("p");
   if (token) localStorage.setItem(tokenKey, token);
-  else if ((token = localStorage.getItem(tokenKey))) history.replaceState(null, "", path + "?p=" + token);
+  else if ((token = localStorage.getItem(tokenKey)) && !wizard) history.replaceState(null, "", path + "?p=" + token);
 
   let doc = boot.doc;
   let live = false;
@@ -75,7 +78,7 @@ export function clientMain() {
     if (data.joined) {
       token = data.joined.token;
       localStorage.setItem(tokenKey, token);
-      history.replaceState(null, "", path + "?p=" + token);
+      history.replaceState(null, "", (wizard ? location.pathname : path) + "?p=" + token);
       connect(true);
     }
     doc = data.document;
@@ -120,7 +123,7 @@ export function clientMain() {
     const pickedDate = f.decision?.date || null;
     const decided = !!(pickedId || pickedDate);
     const top = v.leaderboard[0]?.votes || 0;
-    const guided = f.process?.status === "running";
+    const guided = f.process?.status === "running" || f.process?.status === "lobby";
     const leaderIds = pickedId ? [pickedId] : top > 0 && !guided ? v.leaderboard.filter((r) => r.votes === top).map((r) => r.id) : [];
     const bestDate = !pickedDate && v.best_dates[0]?.available ? v.best_dates[0].date : null;
     return { pickedId, pickedDate, decided, top, leaderIds, bestDate };
@@ -131,6 +134,9 @@ export function clientMain() {
     const f = doc.fields, v = doc.view, n = doc.participants.length;
     const title = (id) => "<em>" + esc(f.nominations.find((x) => x.id === id)?.movie.title || "a movie") + "</em>";
     const gp = f.process;
+    if (gp?.status === "lobby") {
+      return "Getting ready to pick with " + esc(gp.name) + ": " + gp.attendees.length + "\u00a0" + (gp.attendees.length === 1 ? "person is" : "people are") + " in so far.";
+    }
     if (gp?.status === "running") {
       const stage = gp.stages[gp.current];
       const label = gp.step?.type === "runoff" ? "tiebreaker" : stage.label.toLowerCase();
@@ -196,6 +202,14 @@ export function clientMain() {
     return "";
   }
 
+  // "how" comes from the engine as a phrase ("the most points", "drawn at random", …); make it a sentence.
+  function howSentence(how = "") {
+    if (how.startsWith("the most")) return `It got ${how}.`;
+    if (how.includes("tie-breaking vote")) return `It won ${how}.`;
+    if (how.includes("left")) return `It was ${how}.`;
+    return how ? how[0].toUpperCase() + how.slice(1) + "." : "";
+  }
+
   function historyLine(h) {
     return esc(h.text)
       .replace("{movies}", (h.ids || []).map((id) => "<em>" + esc(titleOf(id)) + "</em>").join(", "))
@@ -245,9 +259,16 @@ export function clientMain() {
       return `<li class="${state}"${state === "now" ? ' aria-current="step"' : ""}><span class="dot">${state === "done" ? "✓" : i + 1}</span>${esc(s.label)}</li>`;
     }).join("");
     let body = "";
-    if (gp.status !== "running") {
+    if (gp.status === "lobby") {
+      const isHost = gp.started_by === me;
+      body = `<p class="glead">Waiting for everyone to join. Send them the party link; they add their name on their phone.</p>
+        ${wzPeople(gp.attendees, { host: gp.started_by })}
+        <div class="wz-share"><input readonly value="${esc(partyUrl())}" aria-label="Party link" data-copy>
+          <div class="wz-share-actions"><button class="pill small" data-wz-share>Share link</button><button class="pill small" data-wz-copy>Copy</button></div></div>
+        ${me ? `<button class="pill primary" data-wz-begin>${isHost ? `Everyone's here, start with ${gp.attendees.length}` : "Everyone's here? Start now"}</button>` : ""}`;
+    } else if (gp.status !== "running") {
       const r = gp.result;
-      body = r ? `<div class="gresult">${poster(r.nomination_id, "gposter big")}<div><p class="gwin"><em>${esc(titleOf(r.nomination_id))}</em> wins.</p><p class="muted">${esc(r.how[0].toUpperCase() + r.how.slice(1))}.</p>${me ? `<button class="pill small" data-endguide>Close</button>` : ""}</div></div>`
+      body = r ? `<div class="gresult">${poster(r.nomination_id, "gposter big")}<div><p class="gwin"><em>${esc(titleOf(r.nomination_id))}</em> wins.</p><p class="muted">${esc(howSentence(r.how))}</p>${me ? `<button class="pill small" data-endguide>Close</button>` : ""}</div></div>`
         : `<p>${esc(gp.history.at(-1)?.text || "Finished without a pick.")}</p>${me ? `<button class="pill small" data-endguide>Close</button>` : ""}`;
     } else if (!gp.you.taking_part) {
       body = `<p class="muted">You're watching this one; it started before you joined.</p>`;
@@ -256,8 +277,8 @@ export function clientMain() {
     }
     return `<section class="wrap guide"><div class="gpanel" aria-labelledby="g-name">
       <div class="ghead"><h2 class="gname" id="g-name">${esc(gp.name)}</h2>
-        <div class="gacts"><button class="link" data-rules aria-expanded="${rulesOpen}">Rules</button>
-        ${gp.status === "running" && me ? `<button class="link" data-advance>Skip ahead</button><button class="link" data-endguide>End</button>` : ""}</div></div>
+        <div class="gacts"><a class="link" href="/g${path}${token ? `?p=${encodeURIComponent(token)}` : ""}">Phone view</a><button class="link" data-rules aria-expanded="${rulesOpen}">Rules</button>
+        ${gp.status === "running" && me ? `<button class="link" data-advance>Skip ahead</button><button class="link" data-endguide>End</button>` : gp.status === "lobby" && me ? `<button class="link" data-endguide>Cancel</button>` : ""}</div></div>
       <ol class="stepper">${steps}</ol>
       ${rulesOpen ? `<ol class="rules">${gp.rules.split("\n").map((r) => `<li>${esc(r)}</li>`).join("")}</ol>` : ""}
       <div class="gbody">${body}</div>
@@ -358,8 +379,249 @@ export function clientMain() {
         : `<p class="empty">${gp.stages[gp.current]?.anonymous ? "Suggestions are secret until everyone's in." : "No movies in yet."}</p>`}`;
   }
 
+  // ---------- phone wizard (/g/<space>/<doc>/<step>) ----------
+  // One task per screen. The step comes from the board's state, and the URL always names it, so a
+  // refresh or a reopened link lands on the right screen. Phones move on together via live updates.
+  let cutChoice = null;
+  const partyUrl = () => `${boot.origin}/g${path}`;
+  const boardUrl = () => path + (token ? `?p=${encodeURIComponent(token)}` : "");
+
+  function wzQueue(gp) {
+    const st = gp.step;
+    return st?.type === "swipe" ? st.to_swipe.filter((id) => !(id in st.yours) && !swiped.has(id)) : [];
+  }
+
+  function wzStep() {
+    const gp = doc.fields.process, me = meId();
+    if (!gp) return "none";
+    if (gp.status === "done") return "result";
+    if (!me) return gp.status === "lobby" ? "join" : "join-late";
+    if (gp.status === "lobby") return "lobby";
+    if (!gp.you.taking_part) return "watch";
+    const st = gp.step;
+    switch (st?.type) {
+      case "nominate": return st.done.includes(me) ? "wait" : "suggest";
+      case "swipe": return wzQueue(gp).length ? "swipe" : "wait";
+      case "eliminate": return st.turn === me ? "cut" : "wait";
+      case "veto": return st.yours ? "wait" : "veto";
+      case "vote": return st.you_vote && !st.yours ? "vote" : "wait";
+      case "runoff": return st.you_vote && !st.yours ? "tiebreak" : "wait";
+    }
+    return "wait";
+  }
+
+  function wzProgress(gp, step) {
+    if (!gp) return { pct: 0, label: "" };
+    if (gp.status === "lobby" || step === "join") return { pct: 4, label: "Getting everyone in" };
+    if (gp.status === "done") return { pct: 100, label: "Picked" };
+    const n = gp.stages.length, acted = step === "wait" ? 1 : 0.35;
+    const label = gp.step?.type === "runoff" ? "Tiebreak" : gp.stages[gp.current].label;
+    return { pct: Math.round(((gp.current + acted) / n) * 100), label: `Step ${gp.current + 1} of ${n}: ${label}` };
+  }
+
+  const wzPeople = (ids, { host } = {}) => `<ul class="wz-people">${ids.map((pid) => `<li><span class="pm on" style="--c:${colorOf(pid)}" aria-hidden="true">${esc(initials()[pid])}</span><span>${esc(nameOf(pid))}${pid === meId() ? " (you)" : ""}${host && pid === host ? ' <span class="muted">(host)</span>' : ""}</span></li>`).join("")}</ul>`;
+
+  function wzRow(id, { attr = "", on = false, right = "", cls = "", role = "" } = {}) {
+    const m = nomById(id)?.movie || {};
+    const tag = attr ? "button" : "div";
+    return `<${tag} class="wz-row ${on ? "on" : ""} ${cls}" ${attr} ${role ? `role="${role}" aria-checked="${on}"` : ""}>${poster(id, "wz-thumb")}<span class="wz-rt"><span class="t">${esc(m.title || "Loading…")}</span><span class="meta">${esc(metaOf(m))}</span></span>${right}</${tag}>`;
+  }
+
+  const SCREENS = {
+    none: () => ({
+      main: `<h1 class="wz-h">There's no movie party on this board yet.</h1><p class="wz-p">Start one, then send the link to everyone who's watching.</p>`,
+      bar: `<a class="pill primary big" href="/start">Start a movie party</a><a class="pill big" href="${boardUrl()}">Open the board</a>`,
+    }),
+
+    join: (gp) => {
+      const host = gp.started_by ? nameOf(gp.started_by) : null;
+      return {
+        main: `<p class="wz-kicker">${esc(gp.name)}</p>
+          <h1 class="wz-h">${host ? `${esc(host)} invited you to pick tonight's movie.` : "You're invited to pick tonight's movie."}</h1>
+          <p class="wz-p">${esc(boot.presets?.[gp.preset]?.blurb || gp.rules.split("\n")[0])}</p>
+          <form id="wzjoin" class="wz-form"><label for="wzname">Your name</label><input id="wzname" name="name" required maxlength="60" autocomplete="given-name" enterkeyhint="go" placeholder="Your name"></form>
+          ${gp.attendees.length ? `<p class="wz-sub">Here so far</p>${wzPeople(gp.attendees, { host: gp.started_by })}` : ""}`,
+        bar: `<button class="pill primary big" type="submit" form="wzjoin">Join the party</button>`,
+      };
+    },
+
+    "join-late": (gp) => ({
+      main: `<p class="wz-kicker">${esc(gp.name)}</p><h1 class="wz-h">This pick has already started.</h1>
+        <p class="wz-p">Join to follow along and see what you'll be watching.</p>
+        <form id="wzjoin" class="wz-form"><label for="wzname">Your name</label><input id="wzname" name="name" required maxlength="60" autocomplete="given-name" enterkeyhint="go" placeholder="Your name"></form>`,
+      bar: `<button class="pill primary big" type="submit" form="wzjoin">Join to watch</button>`,
+    }),
+
+    lobby: (gp, me) => {
+      const isHost = gp.started_by === me, n = gp.attendees.length;
+      const host = gp.started_by ? nameOf(gp.started_by) : "the host";
+      return {
+        main: `<p class="wz-kicker">${esc(gp.name)}</p><h1 class="wz-h">Who's here?</h1>
+          ${wzPeople(gp.attendees, { host: gp.started_by })}
+          <div class="wz-share">
+            <p>Send this link to everyone at the party. They tap it, add their name, and they're in.</p>
+            <input readonly value="${esc(partyUrl())}" aria-label="Party link" data-copy>
+            <div class="wz-share-actions"><button class="pill" data-wz-share>Share link</button><button class="pill" data-wz-copy>Copy</button></div>
+          </div>
+          <details class="wz-rules"><summary>How ${esc(gp.name)} works</summary><ol>${gp.rules.split("\n").map((r) => `<li>${esc(r)}</li>`).join("")}</ol></details>`,
+        bar: isHost
+          ? `<button class="pill primary big" data-wz-begin>${n > 1 ? `Everyone's here, start with ${n}` : "Start (just you so far)"}</button>`
+          : `<p class="wz-note">Waiting for ${esc(host)} to start. <button class="link" data-wz-begin>Everyone's here? Start now</button></p>`,
+      };
+    },
+
+    suggest: (gp, me) => {
+      const stage = gp.stages[gp.current], st = gp.step, n = stage.per_person, have = st.yours.length;
+      return {
+        main: `<h1 class="wz-h">${n === 1 ? "Suggest a movie" : `Suggest up to ${n} movies`}</h1>
+          <p class="wz-p">${stage.anonymous ? "It's secret: nobody sees who suggested what." : "Search, then tap a movie to add it."}</p>
+          <div class="search wz-search"><input id="q" type="search" placeholder="Search movies" autocomplete="off" enterkeyhint="search" aria-label="Search movies" value="${esc(document.getElementById("q")?.value || "")}"><div class="results" id="results" hidden></div></div>
+          ${have ? `<p class="wz-sub">Your picks (${have} of ${n})</p><div class="wz-list">${st.yours.map((id) => wzRow(id)).join("")}</div>` : ""}`,
+        bar: have ? `<button class="pill primary big" data-finish-nom>I'm done${n > 1 ? ` (${have} of ${n})` : ""}</button>` : `<p class="wz-note">Add ${n === 1 ? "your movie" : "at least one movie"} to continue.</p>`,
+      };
+    },
+
+    swipe: (gp) => {
+      const queue = wzQueue(gp), st = gp.step, id = queue[0], m = nomById(id)?.movie || {};
+      return {
+        main: `<div class="deck wz-deck">
+            ${queue[1] ? `<div class="swipe-card ghost" aria-hidden="true">${poster(queue[1], "sposter")}</div>` : ""}
+            <article class="swipe-card" id="swipecard" data-id="${id}" tabindex="0" aria-label="${esc(m.title || "Movie")}. Swipe right for yes, left for no.">
+              ${poster(id, "sposter")}
+              <div class="sbody"><h2 class="t">${esc(m.title || "Loading…")}</h2><p class="meta">${esc(metaOf(m))}</p>${m.overview ? `<p class="ov">${esc(m.overview)}</p>` : ""}
+              ${m.trailer_url ? `<a class="link" href="${esc(m.trailer_url)}" target="_blank" rel="noopener">Watch trailer</a>` : ""}</div>
+              <span class="stamp-yes" aria-hidden="true">Yes</span><span class="stamp-no" aria-hidden="true">Nope</span>
+            </article>
+          </div>`,
+        bar: `<button class="wz-round no" data-swipe="no" aria-label="No">✕</button><span class="mono muted">${st.to_swipe.length - queue.length + 1} of ${st.to_swipe.length}</span><button class="wz-round yes" data-swipe="yes" aria-label="Yes">♥</button>`,
+      };
+    },
+
+    cut: (gp) => {
+      const st = gp.step;
+      if (cutChoice && !gp.candidates.includes(cutChoice)) cutChoice = null;
+      return {
+        main: `<h1 class="wz-h">Your turn: cut one</h1><p class="wz-p">Round ${st.round}. Tap the movie you least want to watch.</p>
+          <div class="wz-list" role="radiogroup" aria-label="Movies still in">${gp.candidates.map((id) => wzRow(id, { attr: `data-wz-pick="${id}"`, on: cutChoice === id, role: "radio" })).join("")}</div>
+          ${st.cuts.length ? `<p class="wz-sub">Already cut</p><div class="wz-list">${st.cuts.map((c) => wzRow(c.nomination_id, { cls: "cut", right: c.pid ? `<span class="muted small">${esc(c.pid === meId() ? "you" : nameOf(c.pid))}</span>` : "" })).join("")}</div>` : ""}`,
+        bar: `<button class="pill primary big" data-wz-cut ${cutChoice ? "" : "disabled"}>${cutChoice ? `Cut ${esc(titleOf(cutChoice))}` : "Pick one to cut"}</button>`,
+      };
+    },
+
+    veto: (gp) => {
+      const stage = gp.stages[gp.current];
+      return {
+        main: `<h1 class="wz-h">Your secret veto</h1><p class="wz-p">Veto one movie, or turn in a blank slip.${stage.vetoers_lose_vote ? " If you veto, you sit out the vote." : ""}</p>
+          <div class="wz-list" role="radiogroup" aria-label="Veto slip">${gp.candidates.map((id) => wzRow(id, { attr: `data-slip="${id}"`, on: slip === id, role: "radio" })).join("")}
+          ${stage.allow_abstain ? `<button class="wz-row blank ${slip === null ? "on" : ""}" data-slip="" role="radio" aria-checked="${slip === null}"><span class="wz-rt"><span class="t">Blank slip</span><span class="meta">no veto</span></span></button>` : ""}</div>`,
+        bar: `<button class="pill primary big" data-slip-send ${slip === undefined ? "disabled" : ""}>${slip ? `Veto ${esc(titleOf(slip))}` : slip === null ? "Turn in a blank slip" : "Choose a movie or a blank slip"}</button>`,
+      };
+    },
+
+    vote: (gp) => {
+      const st = gp.step, need = Math.min(st.points.length, gp.candidates.length);
+      ballot = ballot.filter((id) => gp.candidates.includes(id)).slice(0, need);
+      return {
+        main: `<h1 class="wz-h">${need === 1 ? "Vote for one" : "Rank your favorites"}</h1>
+          <p class="wz-p">${need === 1 ? "Your vote is secret." : `Tap in order: ${st.points.slice(0, need).map((pt, i) => `${ordinal(i + 1)} gets ${pts(pt)}`).join(", ")}. Your ballot is secret.`}</p>
+          <div class="wz-list">${gp.candidates.map((id) => {
+            const r = ballot.indexOf(id);
+            return wzRow(id, { attr: `data-rank="${id}" aria-pressed="${r >= 0}"`, on: r >= 0, right: r >= 0 ? `<span class="badge">${ordinal(r + 1)}</span>` : "" });
+          }).join("")}</div>`,
+        bar: `<button class="pill primary big" data-ballot-send ${ballot.length < need ? "disabled" : ""}>${ballot.length < need ? `Pick ${need - ballot.length} more` : "Turn in ballot"}</button>`,
+      };
+    },
+
+    tiebreak: (gp) => {
+      const st = gp.step;
+      return {
+        main: `<h1 class="wz-h">Break the tie</h1><p class="wz-p">${st.tied.map((id) => `<em>${esc(titleOf(id))}</em>`).join(" and ")} are tied. ${esc(st.label)}: pick one.</p>
+          <div class="wz-list" role="radiogroup">${st.tied.map((id) => wzRow(id, { attr: `data-runoff="${id}"`, on: runoffChoice === id, role: "radio" })).join("")}</div>`,
+        bar: `<button class="pill primary big" data-runoff-send ${runoffChoice ? "" : "disabled"}>${runoffChoice ? `Vote for ${esc(titleOf(runoffChoice))}` : "Pick one"}</button>`,
+      };
+    },
+
+    wait: (gp, me) => {
+      const st = gp.step, w = guideWaiting(gp);
+      const heads = {
+        nominate: ["Your picks are in.", st?.done],
+        swipe: ["Done swiping.", gp.attendees.filter((a) => st?.progress?.[a] && st.progress[a].swiped >= st.progress[a].total)],
+        veto: ["Your slip is in.", st?.submitted],
+        vote: [st?.you_vote ? "Your ballot is in." : "You sit this vote out.", null],
+        runoff: ["Tiebreak underway.", null],
+        eliminate: [`${st?.turn === me ? "Your" : esc(nameOf(st?.turn)) + "'s"} turn to cut.`, null],
+      }[st?.type] || ["Hang tight.", null];
+      return {
+        main: `<div class="wz-wait"><span class="wz-pop" aria-hidden="true">&#x1F37F;</span><h1 class="wz-h">${heads[0]}</h1><p class="wz-p">${esc(w || "Moving on…")}</p>
+          ${heads[1] ? `<div class="wz-markers">${markers(heads[1], "is done")}</div>` : ""}</div>
+          ${st?.type === "eliminate" ? `<p class="wz-sub">Still in</p><div class="wz-list">${gp.candidates.map((id) => wzRow(id)).join("")}</div>
+            ${st.cuts.length ? `<p class="wz-sub">Cut</p><div class="wz-list">${st.cuts.map((c) => wzRow(c.nomination_id, { cls: "cut", right: c.pid ? `<span class="muted small">${esc(c.pid === me ? "you" : nameOf(c.pid))}</span>` : "" })).join("")}</div>` : ""}` : ""}`,
+        bar: `<a class="pill big" href="${boardUrl()}">See the board</a>`,
+      };
+    },
+
+    watch: (gp) => ({
+      main: `<div class="wz-wait"><span class="wz-pop" aria-hidden="true">&#x1F37F;</span><h1 class="wz-h">You're watching this one.</h1>
+        <p class="wz-p">It started before you joined. ${esc(guideWaiting(gp) || "")}</p></div>
+        ${gp.candidates.length ? `<p class="wz-sub">Still in</p><div class="wz-list">${gp.candidates.map((id) => wzRow(id)).join("")}</div>` : ""}`,
+      bar: `<a class="pill big" href="${boardUrl()}">See the board</a>`,
+    }),
+
+    result: (gp) => {
+      const r = gp.result, m = r ? nomById(r.nomination_id)?.movie || {} : {};
+      return {
+        main: r
+          ? `<div class="wz-result">${poster(r.nomination_id, "wz-hero")}<p class="wz-kicker">Tonight you're watching</p><h1 class="wz-h big"><em>${esc(m.title || titleOf(r.nomination_id))}</em></h1>
+              <p class="meta mono">${esc(metaOf(m))}</p><p class="wz-p">${esc(howSentence(r.how))}</p></div>
+              ${gp.history.length ? `<details class="wz-rules"><summary>How it went</summary><ul>${gp.history.map((h) => `<li>${historyLine(h)}</li>`).join("")}</ul></details>` : ""}`
+          : `<h1 class="wz-h">No pick this time.</h1><p class="wz-p">${esc(gp.history.at(-1)?.text || "")}</p>`,
+        bar: `${m.trailer_url ? `<a class="pill primary big" href="${esc(m.trailer_url)}" target="_blank" rel="noopener">Watch the trailer</a>` : ""}<a class="pill big" href="${boardUrl()}">See the board</a>`,
+      };
+    },
+  };
+
+  function renderWizard() {
+    const gp = doc.fields.process, me = meId();
+    const step = wzStep();
+    const target = `/g${path}/${step}` + (token ? `?p=${encodeURIComponent(token)}` : "");
+    if (location.pathname + location.search !== target) history.replaceState(null, "", target);
+    const focusId = document.activeElement?.id;
+    const scr = (SCREENS[step] || SCREENS.none)(gp, me);
+    const prog = wzProgress(gp, step);
+    app.innerHTML = `<div class="wz" data-step="${step}">
+      <header class="wz-top"><a class="wordmark" href="${boardUrl()}">MovieBunch <span aria-hidden="true">&#x1F37F;</span></a><span class="live ${live ? "on" : ""}" id="live" role="status" title="${live ? "Live updates on" : "Connecting"}">${live ? "Live" : "Connecting"}</span></header>
+      ${gp ? `<div class="wz-prog"><div class="wz-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${prog.pct}" aria-label="${esc(prog.label)}"><i style="width:${prog.pct}%"></i></div><p class="wz-steplabel">${esc(prog.label)}</p></div>` : ""}
+      <main class="wz-main">${scr.main}</main>
+      <footer class="wz-actions">${scr.bar}</footer>
+    </div>`;
+    if (focusId) {
+      const el = document.getElementById(focusId);
+      if (el) { el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length); }
+    }
+    wire();
+    wireWizard();
+  }
+
+  function wireWizard() {
+    const on = (sel, fn) => app.querySelectorAll(sel).forEach((el) => el.addEventListener("click", () => fn(el)));
+    document.getElementById("wzjoin")?.addEventListener("submit", (e) => { e.preventDefault(); send([{ op: "join", params: { name: new FormData(e.target).get("name") } }]); });
+    on("[data-wz-begin]", () => send([{ op: "begin_guided_pick", params: {} }]));
+    on("[data-wz-copy]", () => navigator.clipboard?.writeText(partyUrl()).then(() => toast("Link copied"), () => toast(partyUrl())));
+    on("[data-wz-share]", async () => {
+      const data = { title: "Movie party", text: `Help pick tonight's movie (${doc.fields.process?.name || "MovieBunch"}):`, url: partyUrl() };
+      if (navigator.share) { try { await navigator.share(data); } catch {} }
+      else navigator.clipboard?.writeText(partyUrl()).then(() => toast("Link copied"), () => toast(partyUrl()));
+    });
+    on("[data-wz-pick]", (b) => { cutChoice = b.dataset.wzPick; render(); });
+    on("[data-wz-cut]", async () => { if (cutChoice && (await send([{ op: "eliminate", params: { nomination_id: cutChoice } }]))) cutChoice = null; });
+  }
+
   // ---------- render ----------
   function render() {
+    return wizard ? renderWizard() : renderBoard();
+  }
+
+  function renderBoard() {
     const f = doc.fields, v = doc.view, me = doc.you?.participant_id;
     const n = doc.participants.length;
     const st = standings();
@@ -517,6 +779,7 @@ ${guidePanel()}
       if (el) { el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length); }
     }
     wire();
+    wireWizard();
   }
 
   function renderLive() {
@@ -540,18 +803,19 @@ ${guidePanel()}
     on("[data-preset]", (b) => { setupOpts.preset = b.dataset.preset; render(); });
     document.getElementById("perperson")?.addEventListener("change", (e) => { setupOpts.per_person = Math.max(1, Math.min(10, Number(e.target.value) || 5)); render(); });
     on("[data-setup-start]", async () => {
-      const params = { preset: setupOpts.preset };
+      const params = { preset: setupOpts.preset, lobby: true };
       if (setupOpts.preset === "swipe") {
         params.stages = boot.presets.swipe.stages.map((s) => (s.type === "nominate" ? { ...s, per_person: setupOpts.per_person } : s));
         params.rules = presetRules("swipe");
       }
-      if (await send([{ op: "start_guided_pick", params }])) { setup = false; swiped.clear(); ballot = []; slip = undefined; runoffChoice = null; render(); }
+      // Open the lobby, then go to the phone view, where the host shares the party link.
+      if (await send([{ op: "start_guided_pick", params }])) location.href = `/g${path}${token ? `?p=${encodeURIComponent(token)}` : ""}`;
     });
     on("[data-rules]", () => { rulesOpen = !rulesOpen; render(); });
     on("[data-advance]", () => { if (confirm("Move on without the people who haven't acted yet?")) send([{ op: "advance_guided_pick", params: {} }]); });
     on("[data-endguide]", () => {
-      const running = doc.fields.process?.status === "running";
-      if (!running || confirm("End the guided pick for everyone?")) send([{ op: "end_guided_pick", params: {} }]);
+      const open = ["running", "lobby"].includes(doc.fields.process?.status);
+      if (!open || confirm("End the guided pick for everyone?")) send([{ op: "end_guided_pick", params: {} }]);
     });
     on("[data-finish-nom]", () => send([{ op: "finish_nominating", params: {} }]));
     on("[data-swipe]", (b) => doSwipe(b.dataset.swipe === "yes"));

@@ -134,7 +134,7 @@ export async function handleMessage(msg, api, origin) {
       return ok(id, {
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "moviebunch", title: "MovieBunch", version: "0.5.1" },
+        serverInfo: { name: "moviebunch", title: "MovieBunch", version: "0.6.0" },
         instructions: INSTRUCTIONS,
       });
     }
@@ -162,7 +162,7 @@ export async function callTool(name, args, api, origin) {
         return toolResult({
           url: shareUrl(origin, ref),
           ...(doc.fields.process
-            ? { party_link: `${shareUrl(origin, ref)}/pick`, party_link_note: "Step-by-step phone view of the guided pick. Share it with everyone playing; each person joins with their name." }
+            ? { party_link: `${origin}/g/${ref.space}/${ref.doc}`, party_link_note: "Step-by-step phone view of the guided pick. Share it with everyone playing; each person joins with their name." }
             : {}),
           document: doc,
           operations: api.operations(doc.type),
@@ -241,7 +241,8 @@ export function parseDocUrl(input) {
   } catch {
     throw new Error(`Not a valid MovieBunch link: ${input}`);
   }
-  const m = u.pathname.match(/^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(?:\.md)?\/?$/);
+  // Board links (/space/doc, .md) and party links (/g/space/doc[/step]) both work.
+  const m = u.pathname.match(/^\/(?:g\/)?([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(?:\.md|\/[a-z-]{2,20})?\/?$/);
   if (!m) throw new Error(`Not a MovieBunch board link: ${input}. Expected something like https://<host>/AbC123/xYz78901`);
   return { space: m[1], doc: m[2], key: `${m[1]}/${m[2]}`, token: u.searchParams.get("p") || null };
 }

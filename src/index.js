@@ -12,9 +12,12 @@ export { DocObject };
 
 const DOC_PATH = /^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(\.md)?\/?$/;
 const WS_PATH = /^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})\/ws$/;
-// The phone wizard for a board's guided pick; every step has its own URL (…/pick/swipe, …/pick/vote).
-const PICK_PATH = /^\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})\/pick(?:\/([a-z-]{2,20}))?\/?$/;
-const START_PATH = /^\/start(?:\/([a-z]{2,20}))?\/?$/;
+// Movie parties (guided picks):
+//   /start                  choose a process        /start/swipe, /start/egger, /start/slips   start one
+//   /g, /g/<process>        same pages (redirect to /start…)
+//   /g/<space>/<doc>        the party link          /g/<space>/<doc>/<step>   each wizard step
+const PICK_PATH = /^\/g\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(?:\/([a-z-]{2,20}))?\/?$/;
+const START_PATH = /^\/(start|g)(?:\/([a-z]{2,20}))?\/?$/;
 const API_DOC = /^\/api\/d\/([A-Za-z0-9]{3,32})\/([A-Za-z0-9]{3,32})(\/ops|\/search)?$/;
 
 export default {
@@ -36,8 +39,9 @@ export default {
 
       let s = path.match(START_PATH);
       if (s && request.method === "GET") {
-        if (s[1] && !PRESETS[s[1]]) return html(notFoundPage(), 404);
-        return html(startPage(PRESETS, s[1] || null, url.origin));
+        if (s[2] && !PRESETS[s[2]]) return html(notFoundPage(), 404);
+        if (s[1] === "g") return Response.redirect(`${url.origin}/start${s[2] ? `/${s[2]}` : ""}`, 302);
+        return html(startPage(PRESETS, s[2] || null, url.origin));
       }
 
       if (path === "/api/docs" && request.method === "POST") {
@@ -61,8 +65,9 @@ export default {
           }
           const started = await api.apply(out.ref, { ops: [{ op: "start_guided_pick", params }], token: out.creatorToken, via: "web" });
           if (started.error) return json({ error: started.error }, started.status || 400);
-          result.party_url = `${share}/pick`;
-          result.host_url = `${share}/pick?p=${out.creatorToken}`;
+          const party = `${url.origin}/g/${out.ref.space}/${out.ref.doc}`;
+          result.party_url = party;
+          result.host_url = `${party}?p=${out.creatorToken}`;
         }
         return json(result);
       }

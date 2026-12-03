@@ -88,7 +88,16 @@ if (["veto", "vote", "runoff", "done"].includes(mode)) {
     if (mode === "done") await ops(tok.Dane, [{ op: "runoff_vote", params: { nomination_id: E } }]);
   }
 }
-const viewer = mode === "vote" ? people.Priya : me;
+if (["lobby", "join", "suggest"].includes(mode)) {
+  await ops(me, [{ op: "start_guided_pick", params: { preset: "swipe", lobby: true } }]);
+  await joinAs(["Priya", "Sam"]);
+  if (mode === "suggest") {
+    await ops(me, [{ op: "begin_guided_pick", params: {} }, { op: "nominate", params: { movies: [{ tmdb_id: 949 }] } }]);
+    await ops(people.Priya, [{ op: "nominate", params: { movies: [{ tmdb_id: 603 }] } }, { op: "finish_nominating", params: {} }]);
+  }
+}
+const viewer = mode === "vote" ? people.Priya : mode === "join" ? null : me;
+const wizardOnly = process.argv[3] === "wizard";
 globalThis.fetch = realFetch;
 
 const colors = { heat: "#2d3e50", inc: "#3b3b3b", matrix: "#16351f", prestige: "#4a2e1d", tdk: "#1c1c2b" };
@@ -100,20 +109,23 @@ async function shot(name, viewport, actions, fullPage = true) {
     const k = Object.keys(colors).find((c) => route.request().url().includes(c)) || "heat";
     route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="${colors[k]}"/><rect x="18" y="230" width="120" height="10" fill="#ffffff55"/><rect x="18" y="250" width="80" height="8" fill="#ffffff33"/></svg>` });
   });
-  await page.goto(`http://localhost:8787${p}?p=${viewer}`);
+  await page.goto(`http://localhost:8787${name.endsWith("-wz") || name.endsWith("-wz-full") ? "/g" : ""}${p}${viewer ? `?p=${viewer}` : ""}`);
   await page.waitForTimeout(400);
   if (actions) await actions(page);
   console.log(name, await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, wide: [...document.querySelectorAll("body *")].filter(e => !e.closest(".board .list") && e.getBoundingClientRect().right > innerWidth + 1).map(e => e.tagName + "." + e.className + " " + Math.round(e.getBoundingClientRect().right)).slice(0, 8) })));
   await page.screenshot({ path: join(outDir, `${name}.png`), fullPage });
   await page.close();
 }
-await shot(`${mode}-desktop`, { width: 1280, height: 860 }, async (pg) => { const el = await pg.$(mode === "setup" ? "[data-setup]" : "[data-open]"); if (el) { await el.click(); await pg.waitForTimeout(300); } });
-await shot(`${mode}-mobile`, { width: 390, height: 844 });
-await shot(`${mode}-mobile-guide`, { width: 390, height: 844 }, async (pg) => {
+// Phone wizard: what one screen looks like (viewport), and the whole screen (full page).
+await shot(`${mode}-wz`, { width: 390, height: 844 }, null, false);
+await shot(`${mode}-wz-full`, { width: 390, height: 844 });
+if (!wizardOnly) await shot(`${mode}-desktop`, { width: 1280, height: 860 }, async (pg) => { const el = await pg.$(mode === "setup" ? "[data-setup]" : "[data-open]"); if (el) { await el.click(); await pg.waitForTimeout(300); } });
+if (!wizardOnly) await shot(`${mode}-mobile`, { width: 390, height: 844 });
+if (!wizardOnly) await shot(`${mode}-mobile-guide`, { width: 390, height: 844 }, async (pg) => {
   const panel = await pg.$(".gpanel");
   if (panel) await panel.screenshot({ path: join(outDir, `${mode}-mobile-guide-panel.png`) });
 }, false);
-await shot(`${mode}-mobile-what`, { width: 390, height: 844 }, async (pg) => { await pg.evaluate(() => document.getElementById("what").scrollIntoView()); await pg.waitForTimeout(200); }, false);
+if (!wizardOnly) await shot(`${mode}-mobile-what`, { width: 390, height: 844 }, async (pg) => { await pg.evaluate(() => document.getElementById("what").scrollIntoView()); await pg.waitForTimeout(200); }, false);
 await browser.close();
 server.close();
 console.log("done", mode);

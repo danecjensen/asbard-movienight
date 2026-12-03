@@ -37,6 +37,8 @@ test("parseDocUrl accepts full links, bare hosts and paths", () => {
   assert.equal(parseDocUrl("moviebunch.com/AbC123/xYz7890").key, "AbC123/xYz7890");
   assert.equal(parseDocUrl("AbC123/xYz7890.md").key, "AbC123/xYz7890");
   assert.throws(() => parseDocUrl("https://moviebunch.com/"), /Not a MovieBunch board link/);
+  assert.equal(parseDocUrl("https://moviebunch.com/g/AbC123/xYz7890?p=tok").key, "AbC123/xYz7890", "party links work too");
+  assert.equal(parseDocUrl("https://moviebunch.com/g/AbC123/xYz7890/swipe").key, "AbC123/xYz7890");
 });
 
 test("Dane's message: 'I can do Wednesday or Thursday, here are my top 5 movies'", async () => {
@@ -238,7 +240,7 @@ test("www redirects to the bare domain, keeping the path and personal token", as
   assert.equal(res.headers.get("location"), "https://moviebunch.com/AbC123/xYz7890?p=tok");
 });
 
-test("movie party URLs: start pages, one-step party creation, and a URL for every wizard step", async () => {
+test("movie party URLs: /start pages (and /g redirects), party links and every wizard step under /g/: one-step party creation, and a URL for every wizard step", async () => {
   const env = fakeEnv();
   const start = await worker.fetch(new Request("https://moviebunch.com/start"), env, {});
   assert.equal(start.status, 200);
@@ -246,6 +248,11 @@ test("movie party URLs: start pages, one-step party creation, and a URL for ever
   for (const k of ["swipe", "egger", "slips"]) assert.match(startHtml, new RegExp(`href="/start/${k}"`));
   assert.equal((await worker.fetch(new Request("https://moviebunch.com/start/swipe"), env, {})).status, 200);
   assert.equal((await worker.fetch(new Request("https://moviebunch.com/start/bowling"), env, {})).status, 404);
+
+  const g = await worker.fetch(new Request("https://moviebunch.com/g/slips"), env, {});
+  assert.equal(g.status, 302);
+  assert.equal(g.headers.get("location"), "https://moviebunch.com/start/slips");
+  assert.equal((await worker.fetch(new Request("https://moviebunch.com/g"), env, {})).headers.get("location"), "https://moviebunch.com/start");
 
   const res = await worker.fetch(
     new Request("https://moviebunch.com/api/docs", {
@@ -256,8 +263,8 @@ test("movie party URLs: start pages, one-step party creation, and a URL for ever
     {},
   );
   const made = await res.json();
-  assert.match(made.party_url, /^https:\/\/moviebunch\.com\/\w+\/\w+\/pick$/);
-  assert.match(made.host_url, /\/pick\?p=\w+$/);
+  assert.match(made.party_url, /^https:\/\/moviebunch\.com\/g\/\w+\/\w+$/);
+  assert.match(made.host_url, /^https:\/\/moviebunch\.com\/g\/\w+\/\w+\?p=\w+$/);
 
   const host = await tool(worker, env, "get_document", { url: made.personal_url });
   const p = host.document.fields.process;
@@ -266,17 +273,17 @@ test("movie party URLs: start pages, one-step party creation, and a URL for ever
   assert.match(p.rules, /up to 3 movies/);
   assert.equal(host.party_link, made.party_url);
 
-  for (const step of ["", "/join", "/lobby", "/swipe", "/vote", "/result"]) {
+  for (const step of ["", "/join", "/lobby", "/suggest", "/swipe", "/vote", "/wait", "/result"]) {
     const r = await worker.fetch(new Request(made.party_url + step), env, {});
     assert.equal(r.status, 200, step);
     const page = await r.text();
     assert.match(page, /"mode":"wizard"/);
     assert.match(page, /<body class="wizard">/);
   }
-  assert.equal((await worker.fetch(new Request("https://moviebunch.com/zzzzzz/zzzzzzzzzz/pick"), env, {})).status, 404);
+  assert.equal((await worker.fetch(new Request("https://moviebunch.com/g/zzzzzz/zzzzzzzzzz"), env, {})).status, 404);
 
   // A friend opens the party link, joins with their name, and is in the lobby as a player.
-  const path = new URL(made.party_url).pathname.replace(/\/pick$/, "");
+  const path = new URL(made.party_url).pathname.replace(/^\/g/, "");
   const joined = await (await worker.fetch(new Request(`https://moviebunch.com/api/d${path}/ops`, { method: "POST", body: JSON.stringify({ ops: [{ op: "join", params: { name: "Priya" } }] }) }), env, {})).json();
   assert.equal(joined.document.fields.process.you.taking_part, true);
   assert.equal(joined.document.fields.process.attendees.length, 2);

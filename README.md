@@ -30,6 +30,12 @@ Claude/ChatGPT ──/mcp─────┘                                  │
 
 Built on the Craft design system. One sentence at the top states the answer ("*Heat* leads with 3 votes, and Wednesday, Dec 2 works for 4 of 5"). Below it, colored file folders hold the nights (When), the movies (What: the current leader first, then suggestions), notes and activity. Every person has a crayon color, and every night and movie repeats the same row of people, so you can compare them at a glance.
 
+## Movie parties
+
+At a party, open **moviebunch.com/start**, choose how the group picks (Swipe match, The Egger, Written slips), and
+send everyone the party link. Each person follows along on their phone: one task per screen, each step at its own URL
+(`/g/<board>/suggest`, `/g/<board>/swipe`, …), and everyone moves on together.
+
 ## Guided picks (optional)
 
 A board can pick its movie with a guided process instead of free voting: **Swipe match**, **The Egger**, **Written slips**, or your group's own rules (tell your AI, and it assembles them from suggest, swipe, cut, veto, vote and draw steps). Secret steps stay secret on the server. Engine: `src/process.js`. Without a guided pick, nothing changes.
