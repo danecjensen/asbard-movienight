@@ -193,7 +193,7 @@ test("skip ahead: missing swipes count as no; end keeps the pick; guards protect
   await b.run("Dane", [nominate(IDS.heat)]);
   await b.run("Ana", [nominate(IDS.matrix)]);
   await b.run("Dane", [{ op: "start_guided_pick", params: { stages: [{ type: "swipe", skip_own: false }] } }]);
-  await assert.rejects(b.run("Ana", [{ op: "start_guided_pick", params: { preset: "egger" } }]), /already running/);
+  await assert.rejects(b.run("Ana", [{ op: "start_guided_pick", params: { preset: "egger" } }]), /already open/);
   await assert.rejects(b.run("Ana", [{ op: "decide", params: { nomination_id: b.nomId(IDS.heat) } }]), /guided pick is choosing/);
   await assert.rejects(b.run("Ana", [{ op: "withdraw_nomination", params: { nomination_id: b.nomId(IDS.heat) } }]), /part of the guided pick/);
   await b.run("Dane", [{ op: "swipe", params: { swipes: [{ nomination_id: b.nomId(IDS.heat), like: true }, { nomination_id: b.nomId(IDS.matrix), like: false }] } }]);
@@ -219,4 +219,23 @@ test("bad custom processes get clear errors; boards from before guided picks sti
   assert.equal(old.view("Dane").fields.process, undefined);
   await old.run("Dane", [{ op: "start_guided_pick", params: { preset: "egger" } }]);
   assert.equal(old.doc.fields.process.status, "running");
+});
+
+test("party lobby: friends who join become players; begin locks the group; latecomers watch", async () => {
+  const b = await board(["Dane"]);
+  await b.run("Dane", [{ op: "start_guided_pick", params: { preset: "egger", lobby: true } }]);
+  assert.equal(b.doc.fields.process.status, "lobby");
+  assert.equal(b.view("Dane").fields.process.step.type, "lobby");
+  await assert.rejects(b.run("Dane", [nominate(IDS.heat)].map((o) => o).concat([{ op: "finish_nominating", params: {} }])), /hasn't begun yet/);
+  await b.run(null, [{ op: "join", params: { name: "Priya" } }]);
+  await b.run(null, [{ op: "join", params: { name: "Sam" } }]);
+  assert.deepEqual(b.doc.fields.process.attendees.map((pid) => b.doc.participants[pid].name), ["Dane", "Priya", "Sam"]);
+  assert.match(markdownOf(b.doc), /lobby is open\. Players so far: Dane, Priya, Sam/);
+  await b.run("Priya", [{ op: "begin_guided_pick", params: {} }]);
+  assert.equal(b.doc.fields.process.status, "running");
+  assert.match(b.doc.fields.process.history[0].text, /Started with 3 people: Dane, Priya, Sam/);
+  await assert.rejects(b.run("Dane", [{ op: "begin_guided_pick", params: {} }]), /already begun/);
+  await b.run(null, [{ op: "join", params: { name: "Late Larry" } }]);
+  assert.equal(b.view("Late Larry").fields.process.you.taking_part, false, "joined after it began: watching");
+  assert.equal(b.doc.fields.process.attendees.length, 3);
 });

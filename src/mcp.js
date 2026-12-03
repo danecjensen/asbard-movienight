@@ -161,6 +161,9 @@ export async function callTool(name, args, api, origin) {
         const doc = await api.read(ref);
         return toolResult({
           url: shareUrl(origin, ref),
+          ...(doc.fields.process
+            ? { party_link: `${shareUrl(origin, ref)}/pick`, party_link_note: "Step-by-step phone view of the guided pick. Share it with everyone playing; each person joins with their name." }
+            : {}),
           document: doc,
           operations: api.operations(doc.type),
           lookups: api.providers(doc.type),
@@ -212,6 +215,7 @@ export async function callTool(name, args, api, origin) {
         return toolResult({
           share_link: url,
           personal_link: `${url}?p=${out.creatorToken}`,
+          party_start_links: Object.fromEntries(["swipe", "egger", "slips"].map((k) => [k, `${origin}/start/${k}`])),
           tell_the_user: `Created! Share ${url} with friends (each joins with their own name). Your personal link: ${url}?p=${out.creatorToken}`,
         });
       }

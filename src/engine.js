@@ -128,6 +128,7 @@ export async function runOperations(getState, ops, opts) {
         joined = { pid, token, name: actor.name };
         const summary = "joined";
         log(doc, { ...actor, via: opts.via, agent: opts.agent }, summary, now);
+        def.onJoin?.(doc, pid, { now }); // e.g. a guided pick's lobby adds them as a player
         results.push({ op: "join", summary });
         continue;
       }

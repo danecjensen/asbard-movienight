@@ -152,7 +152,7 @@ export function ordinal(n) {
 
 export function startProcess(doc, params, ctx) {
   const f = doc.fields;
-  if (f.process?.status === "running") throw new UserError("A guided pick is already running. End it with end_guided_pick before starting another.");
+  if (f.process?.status === "running" || f.process?.status === "lobby") throw new UserError("A guided pick is already open on this board. End it with end_guided_pick before starting another.");
   const base = params.preset ? PRESETS[params.preset] : null;
   if (params.preset && !base) throw new UserError(`Unknown preset "${params.preset}". Presets: ${Object.keys(PRESETS).join(", ")}; or pass your own stages.`);
   const raw = params.stages?.length ? params.stages : base?.stages;
@@ -184,7 +184,8 @@ export function startProcess(doc, params, ctx) {
     preset: params.preset || "custom",
     name: params.name || base?.name || "Custom pick",
     rules: params.rules || base?.rules || describeStages(stages),
-    status: "running",
+    // "lobby": people can still join (and become players) until someone begins it.
+    status: params.lobby ? "lobby" : "running",
     started_by: ctx.actor?.pid ?? null,
     started_at: ctx.now,
     attendees,
@@ -198,8 +199,27 @@ export function startProcess(doc, params, ctx) {
     state: null,
   };
   if (f.decision) f.decision.nomination_id = null;
+  if (params.lobby) return { summary: `opened a guided pick: ${f.process.name}. Waiting for people to join` };
   settle(doc, ctx.now);
   return { summary: `started a guided pick: ${f.process.name}` };
+}
+
+// Someone joined the board: while the lobby is open, they're in.
+export function addAttendee(doc, pid) {
+  const p = doc.fields.process;
+  if (p?.status === "lobby" && !p.attendees.includes(pid)) p.attendees.push(pid);
+}
+
+export function beginProcess(doc, ctx) {
+  const p = doc.fields.process;
+  if (!p) throw new UserError("There's no guided pick on this board. Start one with start_guided_pick.");
+  if (p.status !== "lobby") throw new UserError(p.status === "running" ? "The guided pick has already begun." : "This guided pick is finished.");
+  if (ctx.actor?.pid && !p.attendees.includes(ctx.actor.pid)) p.attendees.push(ctx.actor.pid);
+  p.status = "running";
+  p.started_at = ctx.now;
+  note(p, `Started with ${p.attendees.length} ${p.attendees.length === 1 ? "person" : "people"}: ${p.attendees.map((a) => doc.participants[a]?.name || "someone").join(", ")}.`);
+  settle(doc, ctx.now);
+  return { summary: `began the guided pick with ${p.attendees.length} ${p.attendees.length === 1 ? "person" : "people"}` };
 }
 
 export function endProcess(doc) {
@@ -210,6 +230,7 @@ export function endProcess(doc) {
 }
 
 export function advanceProcess(doc, now) {
+  if (doc.fields.process?.status === "lobby") throw new UserError("The guided pick hasn't begun yet. Use begin_guided_pick once everyone has joined.");
   const p = running(doc);
   const st = p.stages[p.current];
   const before = p.current;
@@ -475,6 +496,7 @@ function breakTie(doc, p, st, tied, from, now) {
 
 export function running(doc) {
   const p = doc.fields.process;
+  if (p?.status === "lobby") throw new UserError("The guided pick hasn't begun yet; people are still joining. Use begin_guided_pick to start it.");
   if (!p || p.status !== "running") throw new UserError("No guided pick is running on this board. Start one with start_guided_pick, or just vote and pick as usual.");
   return p;
 }
@@ -638,6 +660,10 @@ export function publicProcess(p, pid, doc) {
     you: { taking_part: !!pid && p.attendees.includes(pid), vetoed: !!pid && p.vetoers.includes(pid) },
     step: null,
   };
+  if (p.status === "lobby") {
+    out.step = { type: "lobby", waiting_for: "begin_guided_pick" };
+    return out;
+  }
   if (!st || !p.state) return out;
   const s = p.state;
   switch (st.type) {

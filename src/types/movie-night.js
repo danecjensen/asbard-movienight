@@ -5,7 +5,7 @@
 import { DATE_SCHEMA, UserError, timeout, weekdayOf } from "../util.js";
 import { searchMovies, movieDetails } from "../providers/tmdb.js";
 import {
-  PRESETS, STAGE_SCHEMA, startProcess, endProcess, advanceProcess, checkNominateQuota, recordNominations,
+  PRESETS, STAGE_SCHEMA, startProcess, endProcess, advanceProcess, addAttendee, beginProcess, checkNominateQuota, recordNominations,
   finishNominating, recordSwipes, recordCut, recordVeto, recordBallot, recordRunoff, redactNominations, publicProcess, ordinal,
 } from "../process.js";
 
@@ -245,7 +245,7 @@ export const movieNight = {
       },
       apply(doc, { date, nomination_id, clear }, ctx) {
         const f = doc.fields;
-        if (nomination_id && f.process?.status === "running") {
+        if (nomination_id && (f.process?.status === "running" || f.process?.status === "lobby")) {
           throw new UserError("A guided pick is choosing the movie. Let it finish, or end it (end_guided_pick) to pick by hand.");
         }
         if (clear) {
@@ -290,10 +290,19 @@ export const movieNight = {
           rules: { type: "string", maxLength: 2000 },
           stages: { type: "array", minItems: 1, maxItems: 8, items: STAGE_SCHEMA },
           attendees: { type: "array", maxItems: 30, items: { type: "string" } },
+          lobby: { type: "boolean", description: "Open a lobby first: people who join the board become players until someone calls begin_guided_pick. Use it for parties where friends join from a shared link." },
         },
       },
       apply(doc, params, ctx) {
         return startProcess(doc, params, ctx);
+      },
+    },
+
+    begin_guided_pick: {
+      description: "Close the lobby and begin the guided pick with everyone who has joined. Only when the person says everyone's here.",
+      params: { type: "object", properties: {} },
+      apply(doc, _params, ctx) {
+        return beginProcess(doc, ctx);
       },
     },
 
@@ -412,6 +421,10 @@ export const movieNight = {
   },
 
   // Computed facts for people and agents: leaderboard, best dates, who hasn't weighed in.
+  onJoin(doc, pid) {
+    addAttendee(doc, pid);
+  },
+
   // What one viewer may see (secret suggestions, slips, ballots and swipes are stripped).
   redact(doc, pid) {
     if (!doc.fields.process) return doc;
@@ -531,10 +544,13 @@ function guidedMarkdown(doc) {
     return n ? `${n.movie.title || `TMDB #${n.tmdb_id}`} [${id}]` : id;
   };
   const steps = p.stages.map((s, i) => `${i + 1}. ${s.label}${p.status === "running" && i === p.current ? " (now)" : ""}`).join("  ");
-  const lines = [`## Guided pick: ${p.name} (${p.status === "running" ? `step ${p.current + 1} of ${p.stages.length}` : "finished"})`, "", steps, ""];
+  const lines = [`## Guided pick: ${p.name} (${p.status === "running" ? `step ${p.current + 1} of ${p.stages.length}` : p.status === "lobby" ? "waiting for people to join" : "finished"})`, "", steps, ""];
   for (const r of p.rules.split("\n")) lines.push(`> ${r}`);
   lines.push("");
   const st = p.step;
+  if (p.status === "lobby") {
+    lines.push(`Now: the lobby is open. Players so far: ${p.attendees.map(name).join(", ")}. Anyone who joins the board now is in. \`begin_guided_pick\` starts it when everyone's here.`);
+  }
   if (p.status === "running" && st) {
     const stage = p.stages[p.current];
     if (st.type === "nominate") {
