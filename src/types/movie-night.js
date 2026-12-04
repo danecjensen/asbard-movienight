@@ -290,7 +290,8 @@ export const movieNight = {
           rules: { type: "string", maxLength: 2000 },
           stages: { type: "array", minItems: 1, maxItems: 8, items: STAGE_SCHEMA },
           attendees: { type: "array", maxItems: 30, items: { type: "string" } },
-          lobby: { type: "boolean", description: "Open a lobby first: people who join the board become players until someone calls begin_guided_pick. Use it for parties where friends join from a shared link." },
+          lobby: { type: "boolean", description: "Open a lobby first: people who join the board become players until someone calls begin_guided_pick (and, if the first step is suggesting, until that step ends). Use it for parties where friends join from a shared link." },
+          min_people: { type: "integer", description: "Fewest people needed before it can begin (Swipe match: 2)." },
         },
       },
       apply(doc, params, ctx) {

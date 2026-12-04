@@ -4,6 +4,12 @@ Each version that has been live has two git tags:
 `vX.Y.Z` on `main` (the source) and `deploy-vX.Y.Z` on `deploy` (the exact bundle that ran on Cloudflare).
 See [DEPLOYING.md](DEPLOYING.md) for how to deploy or roll back.
 
+## v0.8.1 (2026-12-03)
+Fixes for inviting friends to a Swipe match.
+- A Swipe match can't start with one person. Before, a host alone could tap Start, and one of their own 2 movies won instantly, which locked out anyone who opened the link later. Now the host's main button is "Send the party link" until someone joins.
+- Friends who open the link while the pot is still open (the lobby, or the suggest step after the host started) join as players and go straight to adding their 2 movies. Only people who arrive after swiping begins just watch, and they're offered a link to start a new party.
+- The invite screen says what happens: add your name, then 2 movies; the button reads "Next: add my 2 movies".
+
 ## v0.8.0 (2026-12-03)
 Named guided paths, secret runs, and a party that's only about the movie.
 - Guided paths are named workflows. Swipe match is built in at `/gp/swipe-match` (`/start` still opens it); anyone can name their own, like `/gp/danes-movie-nights`.

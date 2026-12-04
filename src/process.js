@@ -51,6 +51,7 @@ export const PRESETS = {
       "No match? The movie with the most yeses wins (ties drawn at random).",
     ].join("\n"),
     stages: [{ type: "nominate", per_person: 2, exact: true }, { type: "swipe", skip_own: true }, { type: "pick", method: "random" }],
+    min_people: 2, // alone, every movie would be your own "yes" and one would win straight away
   },
   egger: {
     name: "The Egger",
@@ -171,6 +172,10 @@ export function startProcess(doc, params, ctx) {
     attendees = [...new Set(params.attendees.map((n) => byName.get(n.trim().toLowerCase())))];
   }
   if (!attendees.length) throw new UserError("No one has joined this board yet.");
+  const minPeople = Math.max(1, Math.min(20, Number(params.min_people ?? base?.min_people ?? 1) || 1));
+  if (!params.lobby && attendees.length < minPeople) {
+    throw new UserError(`${params.name || base?.name || "This guided pick"} needs at least ${minPeople} people taking part. Start it with lobby: true and begin once others have joined.`);
+  }
 
   const existing = f.nominations.map((n) => n.id);
   const first = stages[0];
@@ -191,6 +196,7 @@ export function startProcess(doc, params, ctx) {
     started_by: ctx.actor?.pid ?? null,
     started_at: ctx.now,
     attendees,
+    min_people: minPeople,
     stages,
     current: 0,
     candidates,
@@ -207,16 +213,29 @@ export function startProcess(doc, params, ctx) {
 }
 
 // Someone joined the board: while the lobby is open, they're in.
+// People can join while the lobby is open, and also during a first suggest step (the pot is still open),
+// so a friend who taps the link after the host started still gets to add their movies and swipe.
+export function canJoin(p) {
+  if (!p) return false;
+  return p.status === "lobby" || (p.status === "running" && p.current === 0 && p.stages[0]?.type === "nominate");
+}
+
 export function addAttendee(doc, pid) {
   const p = doc.fields.process;
-  if (p?.status === "lobby" && !p.attendees.includes(pid)) p.attendees.push(pid);
+  if (canJoin(p) && !p.attendees.includes(pid)) p.attendees.push(pid);
 }
+
+const minPeopleOf = (p) => p.min_people ?? (p.preset === "swipe" ? 2 : 1);
 
 export function beginProcess(doc, ctx) {
   const p = doc.fields.process;
   if (!p) throw new UserError("There's no guided pick on this board. Start one with start_guided_pick.");
   if (p.status !== "lobby") throw new UserError(p.status === "running" ? "The guided pick has already begun." : "This guided pick is finished.");
   if (ctx.actor?.pid && !p.attendees.includes(ctx.actor.pid)) p.attendees.push(ctx.actor.pid);
+  const min = minPeopleOf(p);
+  if (p.attendees.length < min) {
+    throw new UserError(`${p.name} needs at least ${min} people. Send the party link to someone; once they've joined, start it.`);
+  }
   p.status = "running";
   p.started_at = ctx.now;
   note(p, `Started with ${p.attendees.length} ${p.attendees.length === 1 ? "person" : "people"}: ${p.attendees.map((a) => doc.participants[a]?.name || "someone").join(", ")}.`);
@@ -673,6 +692,8 @@ export function publicProcess(p, pid, doc) {
     status: p.status,
     started_by: p.started_by,
     attendees: p.attendees,
+    min_people: minPeopleOf(p),
+    can_join: canJoin(p),
     stages: p.stages,
     current: p.current,
     candidates: st?.type === "nominate" && st.anonymous ? [] : p.candidates,

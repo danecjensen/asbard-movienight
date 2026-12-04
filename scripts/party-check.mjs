@@ -62,11 +62,15 @@ log("host after 1:", await host.textContent(".wz-h"));
 await suggest(host, "inception");
 await host.waitForSelector('.wz[data-step="lobby"]');
 log("host after 2:", step(host), "|", await host.textContent(".wz-h"));
+if (await host.$("[data-wz-begin]")) fail("the host can start alone (one of their own movies would just win)");
+await shot(host, "1b-alone");
+log("host alone:", (await host.textContent(".wz-actions")).replace(/\s+/g, " ").trim());
 
 // Friend opens the party link, joins, adds 2
 const friend = await phone();
 await friend.goto(partyLink);
-log("friend lands on:", step(friend), "|", await friend.textContent(".wz-h"));
+await shot(friend, "2a-invite");
+log("friend lands on:", step(friend), "|", await friend.textContent(".wz-h"), "|", (await friend.textContent(".wz-actions")).trim());
 await friend.fill("#wzname", "Priya");
 await friend.click('button[form="wzjoin"]');
 await friend.waitForSelector('.wz[data-step="suggest"]');

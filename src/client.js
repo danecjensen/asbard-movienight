@@ -298,7 +298,7 @@ export function clientMain() {
         ${me && gp.you.taking_part && gp.step?.per_person ? potAdder(gp.stages[0], gp.step) : ""}
         <div class="wz-share"><input readonly value="${esc(partyUrl())}" aria-label="Party link" data-copy>
           <div class="wz-share-actions"><button class="pill small" data-wz-share>Share link</button><button class="pill small" data-wz-copy>Copy</button></div></div>
-        ${me ? `<button class="pill primary" data-wz-begin>${isHost ? `Everyone's here, start with ${gp.attendees.length}` : "Everyone's here? Start now"}</button>` : ""}`;
+        ${!me ? "" : gp.attendees.length < (gp.min_people || 1) ? `<p class="muted small">You need at least ${gp.min_people} people to start. Send the party link to a friend.</p>` : `<button class="pill primary" data-wz-begin>${isHost ? `Everyone's here, start with ${gp.attendees.length}` : "Everyone's here? Start now"}</button>`}`;
     } else if (gp.status !== "running" && partyBoard()) {
       body = ""; // the pick leads the What folder below
     } else if (gp.status !== "running") {
@@ -462,7 +462,7 @@ export function clientMain() {
     const gp = doc.fields.process, me = meId();
     if (!gp) return "none";
     if (gp.status === "done") return "result";
-    if (!me) return gp.status === "lobby" ? "join" : "join-late";
+    if (!me) return (gp.can_join ?? gp.status === "lobby") ? "join" : "join-late";
     if (gp.status === "lobby") {
       const st = gp.step; // the pot is open while people arrive
       return gp.you.taking_part && st?.per_person && st.yours.length < st.per_person && !st.done?.includes(me) ? "suggest" : "lobby";
@@ -514,17 +514,17 @@ export function clientMain() {
       const host = gp.started_by ? nameOf(gp.started_by) : null;
       return {
         main: `<p class="wz-kicker">${esc(gp.name)}</p>
-          <h1 class="wz-h">${host ? `${esc(host)} invited you to pick tonight's movie.` : "You're invited to pick tonight's movie."}</h1>
-          <p class="wz-p">${esc(boot.presets?.[gp.preset]?.blurb || gp.rules.split("\n")[0])}</p>
+          <h1 class="wz-h">${host ? `${esc(host)} invited you to pick a movie.` : "You're invited to pick a movie."}</h1>
+          <p class="wz-p">${gp.stages[0]?.exact ? `Add your name, then add ${gp.stages[0].per_person} movies to the pot. Once everyone's in, you all swipe yes or no on each other's.` : esc(boot.presets?.[gp.preset]?.blurb || gp.rules.split("\n")[0])}</p>
           <form id="wzjoin" class="wz-form"><label for="wzname">Your name</label><input id="wzname" name="name" required maxlength="60" autocomplete="given-name" enterkeyhint="go" placeholder="Your name"></form>
           ${gp.attendees.length ? `<p class="wz-sub">Here so far</p>${wzPeople(gp.attendees, { host: gp.started_by })}` : ""}`,
-        bar: `<button class="pill primary big" type="submit" form="wzjoin">Join the party</button>`,
+        bar: `<button class="pill primary big" type="submit" form="wzjoin">${gp.stages[0]?.exact ? `Next: add my ${gp.stages[0].per_person} movies` : "Join the party"}</button>`,
       };
     },
 
     "join-late": (gp) => ({
-      main: `<p class="wz-kicker">${esc(gp.name)}</p><h1 class="wz-h">This pick has already started.</h1>
-        <p class="wz-p">Join to follow along and see what you'll be watching.</p>
+      main: `<p class="wz-kicker">${esc(gp.name)}</p><h1 class="wz-h">${gp.status === "done" ? "This party already picked its movie." : "This party is already swiping."}</h1>
+        <p class="wz-p">Everyone's movies were in before you got here. Join to follow along, or <a href="/gp/${esc(doc.path || "swipe-match")}">start a new party</a>.</p>
         <form id="wzjoin" class="wz-form"><label for="wzname">Your name</label><input id="wzname" name="name" required maxlength="60" autocomplete="given-name" enterkeyhint="go" placeholder="Your name"></form>`,
       bar: `<button class="pill primary big" type="submit" form="wzjoin">Join to watch</button>`,
     }),
@@ -534,7 +534,9 @@ export function clientMain() {
       const host = gp.started_by ? nameOf(gp.started_by) : "the host";
       return {
         main: `<p class="wz-kicker">${esc(gp.name)}</p><h1 class="wz-h">${gp.step?.per_person && gp.step.yours.length ? "Your movies are in the pot." : "Who's here?"}</h1>
-          ${gp.step?.per_person ? `<p class="wz-p">Once everyone's added theirs, ${isHost ? "start the swiping" : `${esc(host)} starts the swiping`}.</p>` : ""}
+          ${n < (gp.min_people || 1)
+            ? `<p class="wz-p">Now send the party link to whoever you're watching with. Swiping needs at least ${gp.min_people} people, so it starts once someone joins.</p>`
+            : gp.step?.per_person ? `<p class="wz-p">Once everyone's added theirs, ${isHost ? "start the swiping" : `${esc(host)} starts the swiping`}.</p>` : ""}
           ${wzPeople(gp.attendees, { host: gp.started_by, counts: gp.step?.counts, per: gp.step?.per_person })}
           <div class="wz-share">
             <p>Send this link to everyone at the party. They tap it, add their name, and they're in.</p>
@@ -542,9 +544,11 @@ export function clientMain() {
             <div class="wz-share-actions"><button class="pill" data-wz-share>Share link</button><button class="pill" data-wz-copy>Copy</button></div>
           </div>
           <details class="wz-rules"><summary>How ${esc(gp.name)} works</summary><ol>${gp.rules.split("\n").map((r) => `<li>${esc(r)}</li>`).join("")}</ol></details>`,
-        bar: isHost
-          ? `<button class="pill primary big" data-wz-begin>${n > 1 ? (gp.step?.per_person ? `Start swiping with ${n}` : `Everyone's here, start with ${n}`) : "Start (just you so far)"}</button>`
-          : `<p class="wz-note">Waiting for ${esc(host)} to start. <button class="link" data-wz-begin>Everyone's here? Start now</button></p>`,
+        bar: n < (gp.min_people || 1)
+          ? `<button class="pill primary big" data-wz-share>Send the party link</button>`
+          : isHost
+            ? `<button class="pill primary big" data-wz-begin>${n > 1 ? (gp.step?.per_person ? `Start swiping with ${n}` : `Everyone's here, start with ${n}`) : "Start (just you so far)"}</button>`
+            : `<p class="wz-note">Waiting for ${esc(host)} to start. <button class="link" data-wz-begin>Everyone's here? Start now</button></p>`,
       };
     },
 
@@ -698,7 +702,8 @@ export function clientMain() {
     on("[data-wz-begin]", () => send([{ op: "begin_guided_pick", params: {} }]));
     on("[data-wz-copy]", () => navigator.clipboard?.writeText(partyUrl()).then(() => toast("Link copied"), () => toast(partyUrl())));
     on("[data-wz-share]", async () => {
-      const data = { title: "Movie party", text: `Help pick tonight's movie (${doc.fields.process?.name || "MovieBunch"}):`, url: partyUrl() };
+      const first = doc.fields.process?.stages?.[0];
+      const data = { title: "Movie party", text: first?.exact ? `Pick a movie with me: add ${first.per_person} to the pot, then we swipe.` : `Help pick tonight's movie (${doc.fields.process?.name || "MovieBunch"}):`, url: partyUrl() };
       if (navigator.share) { try { await navigator.share(data); } catch {} }
       else navigator.clipboard?.writeText(partyUrl()).then(() => toast("Link copied"), () => toast(partyUrl()));
     });

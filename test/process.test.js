@@ -243,8 +243,8 @@ test("party lobby: friends who join become players; begin locks the group; latec
   assert.match(b.doc.fields.process.history[0].text, /Started with 3 people: Dane, Priya, Sam/);
   await assert.rejects(b.run("Dane", [{ op: "begin_guided_pick", params: {} }]), /already begun/);
   await b.run(null, [{ op: "join", params: { name: "Late Larry" } }]);
-  assert.equal(b.view("Late Larry").fields.process.you.taking_part, false, "joined after it began: watching");
-  assert.equal(b.doc.fields.process.attendees.length, 3);
+  assert.equal(b.view("Late Larry").fields.process.you.taking_part, true, "the pot is still open: a latecomer still plays");
+  assert.equal(b.doc.fields.process.attendees.length, 4);
 });
 
 test("swipe match party: movies go in the pot from the lobby, and the steps carry on from there", async () => {
@@ -265,4 +265,29 @@ test("swipe match party: movies go in the pot from the lobby, and the steps carr
   assert.equal(p.stages[p.current].type, "swipe");
   assert.equal(p.candidates.length, 4, "all four movies are in the pot, including the ones added in the lobby");
   assert.deepEqual(b.view("Dane").fields.process.step.to_swipe.sort(), [b.nomId(IDS.matrix), b.nomId(IDS.prestige)].sort(), "you swipe on everyone else's");
+});
+
+test("swipe match: can't start alone; a friend who taps the link while the pot is open still plays; after that, they watch", async () => {
+  const b = await board(["Dane"]);
+  await b.run("Dane", [{ op: "start_guided_pick", params: { preset: "swipe", lobby: true } }]);
+  await b.run("Dane", [nominate(IDS.heat), nominate(IDS.inception)]);
+  await assert.rejects(b.run("Dane", [{ op: "begin_guided_pick", params: {} }]), /needs at least 2 people\. Send the party link/);
+  assert.equal(b.doc.fields.process.status, "lobby", "still open; nothing was picked");
+  assert.equal(b.doc.fields.decision, null);
+  assert.equal(b.view("Dane").fields.process.min_people, 2);
+  await b.run(null, [{ op: "join", params: { name: "Priya" } }]);
+  await b.run("Dane", [{ op: "begin_guided_pick", params: {} }]); // Priya hasn't added hers yet
+  await b.run(null, [{ op: "join", params: { name: "Sam" } }]);
+  assert.equal(b.view("Sam").fields.process.can_join, true);
+  assert.equal(b.view("Sam").fields.process.you.taking_part, true, "joined while the pot is open: plays");
+  await b.run("Priya", [nominate(IDS.matrix), nominate(IDS.prestige)]);
+  assert.equal(b.doc.fields.process.stages[b.doc.fields.process.current].type, "nominate", "waits for Sam's 2");
+  await b.run("Sam", [nominate(IDS.tdk), nominate(IDS.heat72)]);
+  const p = b.doc.fields.process;
+  assert.equal(p.stages[p.current].type, "swipe");
+  assert.equal(p.candidates.length, 6);
+  await b.run(null, [{ op: "join", params: { name: "Late Larry" } }]);
+  assert.equal(b.view("Late Larry").fields.process.you.taking_part, false, "joined after swiping began: watching");
+  assert.equal(b.view("Late Larry").fields.process.can_join, false);
+  await assert.rejects(b.run("Dane", [{ op: "start_guided_pick", params: { preset: "swipe" } }]), /already open/);
 });
