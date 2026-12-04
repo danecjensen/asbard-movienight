@@ -4,6 +4,12 @@ Each version that has been live has two git tags:
 `vX.Y.Z` on `main` (the source) and `deploy-vX.Y.Z` on `deploy` (the exact bundle that ran on Cloudflare).
 See [DEPLOYING.md](DEPLOYING.md) for how to deploy or roll back.
 
+## v0.8.2 (2026-12-03)
+The host lands on the board.
+- Once the host's 2 movies are in, they go to the party's board: the movies in the pot, who's here, and Start once a friend joins.
+- The party link lives under **Invite friends** (with Share and Copy), not on the host's screens. While the host is alone, the board's main button opens that menu.
+- The step tracker shows "Suggest" as the current step while the lobby is open (it showed every step as done), and the waiting line says "Waiting for friends to join" when you're alone.
+
 ## v0.8.1 (2026-12-03)
 Fixes for inviting friends to a Swipe match.
 - A Swipe match can't start with one person. Before, a host alone could tap Start, and one of their own 2 movies won instantly, which locked out anyone who opened the link later. Now the host's main button is "Send the party link" until someone joins.

@@ -38,33 +38,39 @@ async function suggest(pg, q) {
   await pg.fill("#q", q);
   await pg.waitForSelector("#results .result");
   await pg.click("#results .result");
-  await pg.waitForFunction((n) => document.querySelectorAll(".wz-list .wz-row").length > n || document.querySelector('.wz[data-step="lobby"]'), before);
+  await pg.waitForFunction((n) => document.querySelectorAll(".wz-list .wz-row").length > n || document.querySelector('.wz[data-step="lobby"]') || location.pathname.endsWith("/board"), before).catch(() => {}); // the host's page moves to the board
 }
 // SHOTS=1 saves phone screenshots of each step to dist/preview/party-*.png
 const { mkdirSync } = await import("node:fs");
 const shot = async (pg, name) => { if (!process.env.SHOTS) return; mkdirSync(join(root, "dist/preview"), { recursive: true }); await pg.screenshot({ path: join(root, `dist/preview/party-${name}.png`), fullPage: true }); };
 const fail = (why) => { console.error("PARTY CHECK FAILED: " + why); process.exit(1); };
 
-// Host: /start → name → straight to adding 2 movies, with the party link on hand
+// Host: /start → name → straight to adding 2 movies, then to the board (the party link is under Invite friends)
 const host = await phone();
 await host.goto("http://localhost:8788/start");
 if (await host.$('input[name="per_person"]')) fail("the host still gets a how-many option");
 await host.fill('input[name="name"]', "Dane");
 await Promise.all([host.waitForURL(/\/gp\/swipe-match\/\w+\/suggest\?p=/), host.click('#start button[type="submit"]')]);
 log("host after start:", step(host), "|", await host.textContent(".wz-h"));
-const partyLink = await host.inputValue(".wz-invite input");
-log("party link:", partyLink.replace(/^http:\/\/localhost:8788/, ""));
-if (!/^http:\/\/localhost:8788\/gp\/swipe-match\/[A-Za-z0-9]{8}$/.test(partyLink)) fail("party link isn't /gp/swipe-match/<run>");
+const hostWizard = host.url().replace(/\/suggest\?/, "?");
+if (await host.$(".wz-invite")) fail("the party link shouldn't be on the host's suggest screen");
 globalThis.fetch = tmdbFetch;
 await suggest(host, "heat");
 await shot(host, "1-suggest");
 log("host after 1:", await host.textContent(".wz-h"));
 await suggest(host, "inception");
-await host.waitForSelector('.wz[data-step="lobby"]');
-log("host after 2:", step(host), "|", await host.textContent(".wz-h"));
+await host.waitForURL(/\/gp\/swipe-match\/\w+\/board\?p=/);
+await host.waitForSelector(".answer");
+log("host after 2:", new URL(host.url()).pathname, "|", (await host.textContent(".answer")).trim(), "| pot:", (await host.$$eval("#what .tile .t", (t) => t.map((x) => x.textContent))).join(", "));
 if (await host.$("[data-wz-begin]")) fail("the host can start alone (one of their own movies would just win)");
+if (await host.$(".guide .wz-share")) fail("the party link box should only be under Invite friends");
 await shot(host, "1b-alone");
-log("host alone:", (await host.textContent(".wz-actions")).replace(/\s+/g, " ").trim());
+log("host alone:", (await host.textContent(".guide .glead")).trim());
+await host.click("[data-open-invite]");
+const partyLink = await host.inputValue(".drawer .panel input");
+await shot(host, "1c-invite-menu");
+log("party link (Invite friends):", partyLink.replace(/^http:\/\/localhost:8788/, ""));
+if (!/^http:\/\/localhost:8788\/gp\/swipe-match\/[A-Za-z0-9]{8}$/.test(partyLink)) fail("party link isn't /gp/swipe-match/<run>");
 
 // Friend opens the party link, joins, adds 2
 const friend = await phone();
@@ -81,11 +87,13 @@ await suggest(friend, "prestige");
 await friend.waitForSelector('.wz[data-step="lobby"]');
 log("friend after 2:", step(friend), "|", await friend.textContent(".wz-note"));
 
-// Host sees both people with their movies in, starts the swiping
-await host.reload(); await host.waitForSelector(".wz-people");
+// Host's board shows both people with their movies in; Start, then swipe on the phone view
+await host.reload(); await host.waitForSelector("[data-wz-begin]");
 await shot(host, "3-lobby");
-log("host lobby:", (await host.$$eval(".wz-people li", (l) => l.map((x) => x.textContent.replace(/\s+/g, " ").trim()))).join(" / "));
+log("host board:", (await host.textContent(".answer")).trim(), "|", (await host.$$eval(".guide .wz-people li", (l) => l.map((x) => x.textContent.replace(/\s+/g, " ").trim()))).join(" / "));
 await host.click("[data-wz-begin]");
+await host.waitForSelector(".guide [data-swipe]");
+await host.goto(hostWizard);
 await host.waitForSelector('.wz[data-step="swipe"]');
 await shot(host, "4-swipe");
 log("host:", step(host), "|", await host.textContent(".wz-steplabel"), "|", (await host.textContent(".wz-main .wz-p.small"))?.trim());

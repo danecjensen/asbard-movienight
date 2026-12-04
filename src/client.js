@@ -200,7 +200,8 @@ export function clientMain() {
     if (partyBoard()) {
       if (gp?.status !== "lobby" || !gp.step?.per_person) return "";
       const still = gp.attendees.filter((a) => (gp.step.counts?.[a] || 0) < gp.step.per_person).map(nameOf);
-      return still.length ? "Waiting on " + listJoin(still) + " to add their movies." : "Everyone's movies are in. Ready to swipe.";
+      if (still.length) return "Waiting on " + listJoin(still) + " to add their movies.";
+      return gp.attendees.length < (gp.min_people || 1) ? "Waiting for friends to join." : "Everyone's movies are in. Ready to swipe.";
     }
     const w = doc.view.waiting_on;
     const groups = { "nights and votes": [], nights: [], votes: [] };
@@ -287,18 +288,24 @@ export function clientMain() {
     if (!gp) return setup && meId() ? setupPanel() : "";
     const me = meId();
     const steps = gp.stages.map((s, i) => {
-      const state = gp.status !== "running" || i < gp.current ? "done" : i === gp.current ? "now" : "later";
+      const at = gp.status === "lobby" ? 0 : gp.current; // in the lobby, the pot (step 1) is open
+      const state = gp.status === "done" || (gp.status === "running" && i < at) ? "done" : i === at ? "now" : "later";
       return `<li class="${state}"${state === "now" ? ' aria-current="step"' : ""}><span class="dot">${state === "done" ? "✓" : i + 1}</span>${esc(s.label)}</li>`;
     }).join("");
     let body = "";
     if (gp.status === "lobby") {
       const isHost = gp.started_by === me;
-      body = `<p class="glead">Waiting for everyone to join. Send them the party link; they add their name on their phone.</p>
+      const alone = gp.attendees.length < (gp.min_people || 1), swipe = !!gp.step?.per_person;
+      body = `<p class="glead">${partyBoard()
+          ? alone ? `Waiting for friends. Swiping needs at least ${gp.min_people} people: send them the party link from Invite friends.` : "Once everyone's movies are in, start the swiping."
+          : "Waiting for everyone to join. Send them the party link; they add their name on their phone."}</p>
         ${wzPeople(gp.attendees, { host: gp.started_by, counts: gp.step?.counts, per: gp.step?.per_person })}
-        ${me && gp.you.taking_part && gp.step?.per_person ? potAdder(gp.stages[0], gp.step) : ""}
-        <div class="wz-share"><input readonly value="${esc(partyUrl())}" aria-label="Party link" data-copy>
-          <div class="wz-share-actions"><button class="pill small" data-wz-share>Share link</button><button class="pill small" data-wz-copy>Copy</button></div></div>
-        ${!me ? "" : gp.attendees.length < (gp.min_people || 1) ? `<p class="muted small">You need at least ${gp.min_people} people to start. Send the party link to a friend.</p>` : `<button class="pill primary" data-wz-begin>${isHost ? `Everyone's here, start with ${gp.attendees.length}` : "Everyone's here? Start now"}</button>`}`;
+        ${me && gp.you.taking_part && swipe ? potAdder(gp.stages[0], gp.step) : ""}
+        ${partyBoard() ? "" : `<div class="wz-share"><input readonly value="${esc(partyUrl())}" aria-label="Party link" data-copy>
+          <div class="wz-share-actions"><button class="pill small" data-wz-share>Share link</button><button class="pill small" data-wz-copy>Copy</button></div></div>`}
+        ${!me ? "" : alone
+          ? (partyBoard() && !drawer ? `<button class="pill primary" data-open-invite>Invite friends</button>` : "")
+          : `<button class="pill primary" data-wz-begin>${swipe ? `Start swiping with ${gp.attendees.length}` : isHost ? `Everyone's here, start with ${gp.attendees.length}` : "Everyone's here? Start now"}</button>`}`;
     } else if (gp.status !== "running" && partyBoard()) {
       body = ""; // the pick leads the What folder below
     } else if (gp.status !== "running") {
@@ -312,7 +319,7 @@ export function clientMain() {
     }
     return `<section class="wrap guide"><div class="gpanel" aria-labelledby="g-name">
       <div class="ghead"><h2 class="gname" id="g-name">${esc(gp.name)}</h2>
-        <div class="gacts"><a class="link" href="${wizardBase}${token ? `?p=${encodeURIComponent(token)}` : ""}">Phone view</a><button class="link" data-rules aria-expanded="${rulesOpen}">Rules</button>
+        <div class="gacts">${partyBoard() && gp.status === "lobby" && gp.started_by === me ? "" : `<a class="link" href="${wizardBase}${token ? `?p=${encodeURIComponent(token)}` : ""}">Phone view</a>`}<button class="link" data-rules aria-expanded="${rulesOpen}">Rules</button>
         ${gp.status === "running" && me ? `<button class="link" data-advance>Skip ahead</button><button class="link" data-endguide>End</button>` : gp.status === "lobby" && me ? `<button class="link" data-endguide>Cancel</button>` : ""}</div></div>
       <ol class="stepper">${steps}</ol>
       ${rulesOpen ? `<ol class="rules">${gp.rules.split("\n").map((r) => `<li>${esc(r)}</li>`).join("")}</ol>` : ""}
@@ -325,7 +332,7 @@ export function clientMain() {
   function potAdder(stage, st) {
     const n = stage.per_person, have = st.yours.length, left = n - have;
     return `<p class="glead">${have >= n ? `Your ${n === 1 ? "movie is" : `${n} movies are`} in the pot.` : stage.exact ? `Add ${left === n ? n : `${left} more`} movie${left === 1 ? "" : "s"} to the pot.` : `Suggest up to ${n} movies.`}</p>
-      ${have ? `<div class="gtiles">${st.yours.map((id) => gtile(id)).join("")}</div>` : ""}
+      ${have && !partyBoard() ? `<div class="gtiles">${st.yours.map((id) => gtile(id)).join("")}</div>` : ""}
       ${have < n ? `<div class="search gsearch"><input id="q" placeholder="Search for a movie" autocomplete="off" aria-label="Search for a movie" value="${esc(document.getElementById("q")?.value || "")}"><div class="results" id="results" hidden></div></div>` : ""}`;
   }
 
@@ -494,9 +501,6 @@ export function clientMain() {
     const c = counts ? counts[pid] || 0 : null;
     return `<li><span class="pm on" style="--c:${colorOf(pid)}" aria-hidden="true">${esc(initials()[pid])}</span><span>${esc(nameOf(pid))}${pid === meId() ? " (you)" : ""}${host && pid === host ? ' <span class="muted">(host)</span>' : ""}</span>${per ? `<span class="mono small ${c >= per ? "" : "muted"}">${c >= per ? "movies in" : `${c} of ${per}`}</span>` : ""}</li>`;
   }).join("")}</ul>`;
-  // The party link, small, for the host while people are still arriving.
-  const wzInvite = () => `<div class="wz-invite"><p class="small">Send this to everyone at the party:</p>
-    <div class="wz-invite-row"><input readonly value="${esc(partyUrl())}" aria-label="Party link" data-copy><button class="pill small" data-wz-share>Share</button></div></div>`;
 
   function wzRow(id, { attr = "", on = false, right = "", cls = "", role = "" } = {}) {
     const m = nomById(id)?.movie || {};
@@ -557,8 +561,7 @@ export function clientMain() {
       const stage = lobby ? gp.stages[0] : gp.stages[gp.current], st = gp.step, n = stage.per_person, have = st.yours.length;
       if (stage.exact) {
         return {
-          main: `${lobby && gp.started_by === me ? wzInvite() : ""}
-            <h1 class="wz-h">${have ? `Add ${n - have} more to the pot` : `Add ${n} movies to the pot`}</h1>
+          main: `<h1 class="wz-h">${have ? `Add ${n - have} more to the pot` : `Add ${n} movies to the pot`}</h1>
             <p class="wz-p">Search, then tap a movie to add it. Next, everyone swipes yes or no on everyone else's.</p>
             <div class="search wz-search"><input id="q" type="search" placeholder="Search movies" autocomplete="off" enterkeyhint="search" aria-label="Search movies" value="${esc(document.getElementById("q")?.value || "")}"><div class="results" id="results" hidden></div></div>
             ${have ? `<p class="wz-sub">In the pot (${have} of ${n})</p><div class="wz-list">${st.yours.map((id) => wzRow(id)).join("")}</div>` : ""}`,
@@ -677,6 +680,8 @@ export function clientMain() {
   function renderWizard() {
     const gp = doc.fields.process, me = meId();
     const step = wzStep();
+    // The host's place while friends arrive is the board: their movies in the pot, the people, Start.
+    if (partyBoard() && step === "lobby" && me && gp.started_by === me) { location.replace(boardUrl()); return; }
     const target = `${wizardBase}/${step}` + (token ? `?p=${encodeURIComponent(token)}` : "");
     if (location.pathname + location.search !== target) history.replaceState(null, "", target);
     const focusId = document.activeElement?.id;
@@ -794,7 +799,10 @@ export function clientMain() {
 <div class="drawer wrap">
   ${me ? "" : `<form class="join" id="join"><span>${partyBoard() ? "Join to add your movies to the pot." : "Join to add your nights and votes."}</span><input name="name" placeholder="Your name" required maxlength="60" autocomplete="given-name" aria-label="Your name"><button class="pill primary">Join</button></form>`}
   ${drawer ? `<div class="panel">
-    <label>Link for friends. Each person joins with their name.<input readonly value="${esc(partyBoard() ? partyUrl() : boot.shareUrl)}" data-copy></label>
+    ${partyBoard()
+      ? `<label>Party link. Send it to your friends: they add their name and ${doc.fields.process?.stages?.[0]?.per_person || 2} movies, then you all swipe.<input readonly value="${esc(partyUrl())}" data-copy></label>
+    <div class="wz-share-actions"><button class="pill small" data-wz-share>Share link</button><button class="pill small" data-wz-copy>Copy</button></div>`
+      : `<label>Link for friends. Each person joins with their name.<input readonly value="${esc(boot.shareUrl)}" data-copy></label>`}
     ${me ? `<label>Your personal link. Paste it into Claude or ChatGPT to make changes by chatting.<input readonly value="${esc(boot.shareUrl + "?p=" + token)}" data-copy></label>
     <p class="muted" style="margin:0;font-size:13px">Connect your AI once by adding <code>${esc(boot.origin)}/mcp</code> as a custom connector.</p>` : ""}
   </div>` : ""}
@@ -891,6 +899,7 @@ ${partyBoard() ? "" : `<nav class="tabs wrap" aria-label="Sections">
     const submit = (id, fn) => document.getElementById(id)?.addEventListener("submit", (e) => { e.preventDefault(); fn(new FormData(e.target)); });
 
     document.getElementById("share")?.addEventListener("click", () => { drawer = !drawer; render(); });
+    app.querySelectorAll("[data-open-invite]").forEach((b) => b.addEventListener("click", () => { drawer = true; render(); window.scrollTo({ top: 0, behavior: "smooth" }); }));
 
     // Guided picks
     on("[data-setup]", () => { setup = true; render(); document.querySelector(".gpanel")?.scrollIntoView({ block: "start", behavior: "smooth" }); });
