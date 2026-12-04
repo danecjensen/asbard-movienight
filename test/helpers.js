@@ -35,6 +35,13 @@ export function installFakeTmdb({ delayMs = 0 } = {}) {
       if (!movie) return new Response("{}", { status: 404 });
       return Response.json({
         ...movie,
+        tagline: `The ${movie.title} tagline.`,
+        vote_average: 7.84,
+        vote_count: 1200,
+        credits: {
+          crew: [{ job: "Producer", name: "Pat Producer" }, { job: "Director", name: `Director of ${movie.title}` }],
+          cast: ["Ann", "Bo", "Cy", "Di", "Ed", "Flo"].map((n) => ({ name: `${n} ${movie.id}` })),
+        },
         videos: {
           results: [
             { site: "YouTube", key: "teaser1", type: "Teaser", official: true },

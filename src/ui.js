@@ -321,6 +321,16 @@ input:focus,select:focus{outline:2px solid var(--ink);outline-offset:0;border-co
 .sugg .foot{grid-column:2/4;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
 .sugg .detail{grid-column:1/4;margin-top:12px;padding-top:12px;border-top:1px dashed var(--hairline);display:grid;gap:10px}
 .sugg .detail p{margin:0}
+.sugg.pot .chev{font-family:"JetBrains Mono",monospace;font-size:18px;line-height:1;color:var(--ink);padding:2px 4px}
+.sugg.pot .open{min-height:44px}
+.tagline{font-family:"Fraunces",serif;font-style:italic;font-size:17px}
+.facts{margin:0;display:grid;gap:6px}
+.facts div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;font-size:14px;line-height:1.4}
+.facts dt{color:var(--muted,#6b6259)}
+.facts dd{margin:0}
+.ov .actions,.detail .actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.leader .ov.full{display:grid;gap:10px;overflow:visible;-webkit-line-clamp:unset}
+.leader .ov.full p{margin:0}
 .sugg .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .loading{background-image:linear-gradient(90deg,var(--stone),#F5F2EE,var(--stone))!important;background-size:200% 100%!important;animation:shimmer 1.4s linear infinite}
 @keyframes shimmer{to{background-position:-200% 0}}

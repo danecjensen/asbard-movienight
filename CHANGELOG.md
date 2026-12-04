@@ -4,6 +4,12 @@ Each version that has been live has two git tags:
 `vX.Y.Z` on `main` (the source) and `deploy-vX.Y.Z` on `deploy` (the exact bundle that ran on Cloudflare).
 See [DEPLOYING.md](DEPLOYING.md) for how to deploy or roll back.
 
+## v0.9.0 (2026-12-03)
+Open a movie to see everything about it.
+- On a party board, tap any movie in the pot to open it: tagline, full description, director, cast, genres, runtime, year, TMDB rating, trailer, and a link to TMDB. Tap again to close. The pick shows all of it.
+- Movie details now include director, top cast, tagline and TMDB rating (fetched with the credits). Opened suggestions on regular boards show them too.
+- Movies added before this version get the new details filled in the first time their board is opened.
+
 ## v0.8.2 (2026-12-03)
 The host lands on the board.
 - Once the host's 2 movies are in, they go to the party's board: the movies in the pot, who's here, and Start once a friend joins.

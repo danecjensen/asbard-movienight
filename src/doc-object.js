@@ -45,6 +45,7 @@ export class DocObject extends DurableObject {
 
   read(token) {
     this.mustExist();
+    this.refreshMovieDetails();
     const actor = resolveActor(this.state.doc, this.state.secrets, token);
     return publicDoc(this.state.doc, { actor });
   }
@@ -53,6 +54,28 @@ export class DocObject extends DurableObject {
     this.mustExist();
     const actor = resolveActor(this.state.doc, this.state.secrets, token);
     return markdownOf(this.state.doc, { url, actor });
+  }
+
+  // Movies added before details included directors and cast (v0.9.0) get them filled in, once,
+  // the first time the board is opened. Live viewers see them appear.
+  refreshMovieDetails() {
+    if (this.refreshed) return;
+    this.refreshed = true;
+    const def = getType(this.state.doc.type);
+    const stale = (this.state.doc.fields.nominations || []).filter((n) => n.status === "ready" && n.movie?.tmdb_id && !Array.isArray(n.movie.cast));
+    if (!stale.length || !def.enrich) return;
+    const jobs = stale.map((n) =>
+      def.enrich({ kind: "movie_details", nomination_id: n.id, tmdb_id: n.movie.tmdb_id }, this.env).then(async (applyFn) => {
+        const n2 = this.state.doc.fields.nominations.find((x) => x.id === n.id);
+        if (!n2 || n2.status !== "ready") return;
+        const keep = { movie: n2.movie, status: n2.status, error: n2.error };
+        applyEnrichment(this.state.doc, applyFn);
+        if (n2.status !== "ready") { Object.assign(n2, keep); if (keep.error === undefined) delete n2.error; return; } // lookup failed: keep what we had
+        await this.save();
+        this.broadcast();
+      }),
+    );
+    this.ctx.waitUntil(Promise.allSettled(jobs));
   }
 
   // Full apply cycle: validate/prepare/apply atomically, save, broadcast, then enrich.

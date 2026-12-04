@@ -255,6 +255,25 @@ export function clientMain() {
   }
   const metaOf = (m) => [m.year, m.runtime ? m.runtime + " min" : null, (m.genres || []).slice(0, 2).join(", ").toLowerCase() || null].filter(Boolean).join(", ");
 
+  // Everything we know about a movie, for an opened tile.
+  function movieFacts(m) {
+    const rows = [
+      ["Directed by", (m.directors || []).join(" and ")],
+      ["Starring", (m.cast || []).join(", ")],
+      ["Genre", (m.genres || []).join(", ")],
+      ["Runtime", m.runtime ? `${Math.floor(m.runtime / 60) ? `${Math.floor(m.runtime / 60)} h ` : ""}${m.runtime % 60} min` : ""],
+      ["Released", m.year ? String(m.year) : ""],
+      ["TMDB rating", m.rating ? `${m.rating.toFixed(1)} / 10` : ""],
+    ].filter(([, v]) => v);
+    return `${m.tagline ? `<p class="tagline">${esc(m.tagline)}</p>` : ""}
+      ${m.overview ? `<p>${esc(m.overview)}</p>` : ""}
+      ${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
+      <div class="actions">
+        ${m.trailer_url ? `<a class="pill small" href="${esc(m.trailer_url)}" target="_blank" rel="noopener">Watch trailer</a>` : ""}
+        ${m.tmdb_url ? `<a class="link" href="${esc(m.tmdb_url)}" target="_blank" rel="noopener">More on TMDB</a>` : ""}
+      </div>`;
+  }
+
   function gtile(id, extra = "", cls = "") {
     const m = nomById(id)?.movie || {};
     return `<article class="tile gtile ${cls}">${poster(id)}<div class="gt"><span class="t">${esc(m.title || "Loading…")}</span><span class="meta">${esc(metaOf(m))}</span></div>${extra}</article>`;
@@ -431,14 +450,20 @@ export function clientMain() {
     const f = doc.fields, gp = f.process;
     const pick = gp?.result?.nomination_id || f.decision?.nomination_id || null;
     const inPot = (gp?.status === "running" ? gp.candidates : f.nominations.map((x) => x.id)).filter((id) => id !== pick);
-    const tile = (id) => `<article class="tile sugg pot">${poster(id, "poster")}<span class="open"><span class="t">${esc(titleOf(id))}</span><span class="meta">${esc(metaOf(nomById(id)?.movie || {}))}</span></span></article>`;
+    const tile = (id) => {
+      const mv = nomById(id)?.movie || {}, isOpen = open.has(id);
+      return `<article class="tile sugg pot ${isOpen ? "is-open" : ""}">${poster(id, "poster")}
+        <button class="open" data-open="${id}" aria-expanded="${isOpen}"><span class="t">${esc(titleOf(id))}</span><span class="meta">${esc(metaOf(mv))}</span></button>
+        <span class="chev" aria-hidden="true">${isOpen ? "–" : "+"}</span>
+        ${isOpen ? `<div class="detail">${movieFacts(mv)}</div>` : ""}
+      </article>`;
+    };
     const m = pick ? nomById(pick)?.movie || {} : null;
     return `${pick ? `<p class="section-label">The pick</p>
       <div class="leaders"><article class="tile leader" aria-label="${esc(m.title || "Movie")}">
         ${poster(pick, "poster")}
         <div class="lhead"><h3 class="t">${esc(m.title || titleOf(pick))}</h3><p class="meta">${esc(metaOf(m))}</p>${gp?.result ? `<p class="muted small">${esc(howSentence(gp.result.how))}</p>` : ""}</div>
-        ${m.overview ? `<p class="ov">${esc(m.overview)}</p>` : ""}
-        ${m.trailer_url ? `<div class="actions"><a class="pill small" href="${esc(m.trailer_url)}" target="_blank" rel="noopener">Watch trailer</a></div>` : ""}
+        <div class="ov full">${movieFacts(m)}</div>
       </article></div>` : ""}
       <p class="section-label">${pick ? "Also in the pot" : "In the pot"}</p>
       ${inPot.length ? `<div class="tiles">${inPot.map(tile).join("")}</div>`
@@ -768,10 +793,9 @@ export function clientMain() {
           ${me ? `<button class="pill small ${voted ? "on" : ""}" data-vote="${x.id}" aria-pressed="${!!voted}">${voted ? "✓ Voted" : "Vote"}</button>` : ""}
         </div>
         ${isOpen ? `<div class="detail">
-          ${m.overview ? `<p>${esc(m.overview)}</p>` : ""}
+          ${movieFacts(m)}
           <p class="muted" style="font-size:13px">Suggested by ${esc(name(x.by))}</p>
           <div class="actions">
-            ${m.trailer_url ? `<a class="pill small" href="${esc(m.trailer_url)}" target="_blank" rel="noopener">Watch trailer</a>` : ""}
             ${me ? `<button class="link" data-pickmovie="${x.id}">Pick for the night</button>` : ""}
             ${me && x.by === me ? `<button class="link" data-withdraw="${x.id}">Remove</button>` : ""}
           </div>

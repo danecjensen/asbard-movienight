@@ -335,3 +335,19 @@ test("named guided paths: anyone can name one; each use is its own secret run", 
   assert.equal(one.url, runs[0].party_url);
   assert.equal((await post("/api/docs", { type: "movie-night", name: "X", guided: { path: "nope-nope" } })).status, 404);
 });
+
+test("movies added before directors and cast were fetched get them filled in when the board is opened", async () => {
+  const env = fakeEnv();
+  const created = await tool(worker, env, "create_document", { type: "movie-night", title: "Old", your_name: "Dane" });
+  const link = created.personal_link;
+  await tool(worker, env, "apply_operations", { url: link, operations: [{ op: "nominate", params: { movies: [{ tmdb_id: 949 }] } }] });
+  const stub = env.DOCS.get(parseDocUrl(link).key);
+  const n = stub.state.doc.fields.nominations[0];
+  delete n.movie.cast; delete n.movie.directors; // as an older version saved it
+  stub.refreshed = false;
+  stub.read(null);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(stub.state.doc.fields.nominations[0].movie.directors, ["Director of Heat"]);
+  assert.equal(stub.state.doc.fields.nominations[0].movie.cast.length, 5);
+  assert.equal(stub.state.doc.fields.nominations[0].status, "ready");
+});

@@ -75,7 +75,7 @@ export async function searchMovies(query, env, { year, limit = 8 } = {}) {
 export async function movieDetails(id, env) {
   const auth = authFor(env.TMDB_TOKEN);
   const data = await cachedFetchJson(
-    buildUrl(`/movie/${encodeURIComponent(id)}`, { language: "en-US", append_to_response: "videos" }, auth),
+    buildUrl(`/movie/${encodeURIComponent(id)}`, { language: "en-US", append_to_response: "videos,credits" }, auth),
     auth.headers,
     DETAILS_TTL,
   );
@@ -83,7 +83,11 @@ export async function movieDetails(id, env) {
     tmdb_id: data.id,
     title: data.title,
     year: data.release_date ? Number(data.release_date.slice(0, 4)) : null,
-    overview: truncate(data.overview, 420),
+    overview: truncate(data.overview, 900),
+    tagline: data.tagline || null,
+    directors: (data.credits?.crew || []).filter((c) => c.job === "Director").map((c) => c.name).slice(0, 2),
+    cast: (data.credits?.cast || []).slice(0, 5).map((c) => c.name),
+    rating: data.vote_count >= 20 && data.vote_average ? Math.round(data.vote_average * 10) / 10 : null,
     runtime: data.runtime || null,
     genres: (data.genres || []).map((g) => g.name).slice(0, 3),
     poster_url: posterUrl(data.poster_path, "w500"),

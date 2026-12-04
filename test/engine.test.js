@@ -113,6 +113,10 @@ test("enrichment fills poster, trailer, overview", async () => {
   assert.equal(n.movie.runtime, 170);
   assert.equal(n.movie.poster_url, "https://image.tmdb.org/t/p/w500/heat.jpg");
   assert.equal(n.movie.trailer_url, "https://www.youtube.com/watch?v=trailer949", "prefers official Trailer over Teaser");
+  assert.deepEqual(n.movie.directors, ["Director of Heat"], "directors from credits");
+  assert.equal(n.movie.cast.length, 5, "top 5 cast");
+  assert.equal(n.movie.rating, 7.8);
+  assert.equal(n.movie.tagline, "The Heat tagline.");
   assert.notEqual(doc.activity.at(-1).name, "MovieBunch", "details appear without an activity line");
 });
 

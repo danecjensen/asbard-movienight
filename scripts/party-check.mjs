@@ -66,6 +66,11 @@ if (await host.$("[data-wz-begin]")) fail("the host can start alone (one of thei
 if (await host.$(".guide .wz-share")) fail("the party link box should only be under Invite friends");
 await shot(host, "1b-alone");
 log("host alone:", (await host.textContent(".guide .glead")).trim());
+await host.click('#what [data-open]');
+await host.waitForSelector("#what .detail .facts");
+await shot(host, "1a-opened");
+log("opened a pot movie:", (await host.$$eval("#what .detail dt", (d) => d.map((x) => x.textContent))).join(", "));
+await host.click('#what [data-open]');
 await host.click("[data-open-invite]");
 const partyLink = await host.inputValue(".drawer .panel input");
 await shot(host, "1c-invite-menu");
